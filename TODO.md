@@ -5,7 +5,8 @@ A small C++ library, command-line driver and workflow toolkit that uses
 source problem and the Hodge eigenvalue problem for scalar-valued differential
 forms, with convergence testing, plotting and documentation.
 
-Status: plan only, no code yet. Steps are listed in the order they will be
+Status: step 1 done (scaffold, problem spec, BC design, manufactured
+solutions, a primal source solver, theory sections 1 and 2); step 2 next. Steps are listed in the order they will be
 done; documentation (step 5) runs alongside steps 1 to 4.
 
 ---
@@ -103,11 +104,11 @@ grids.
 
 ### 1.1 Repository scaffold
 
-- [ ] `CMakeLists.txt` (C++20, `find_package(DecLib)`, PETSc and SLEPc via
+- [x] `CMakeLists.txt` (C++20, `find_package(DecLib)`, PETSc and SLEPc via
       `pkg-config` (`PETSc`, `SLEPc`), Kokkos via `Kokkos_DIR`), options
       `HODGE_BUILD_TESTS`, `HODGE_BUILD_DOCS`, `HODGE_BUILD_PYTHON_TOOLS`,
       `HODGE_MPIEXEC_PREFLAGS`.
-- [ ] Layout:
+- [x] Layout:
 
   | Path | Contents |
   |---|---|
@@ -123,33 +124,38 @@ grids.
   | `.github/workflows/` | CI and docs |
   | `tools/` | Environment setup scripts |
 
-- [ ] `tools/setup.sh`: builds or installs PETSc with Kokkos, SLEPc, MUMPS,
+- [x] ~~`tools/setup.sh`~~: done instead by extending DecLib's `petsc-cache`
+      (SLEPc, MUMPS, ScaLAPACK, METIS/ParMETIS, hypre) and its
+      `tools/cloud-setup.sh`; CI downloads that cache and fetches DecLib.
+      Original item: builds or installs PETSc with Kokkos, SLEPc, MUMPS,
       ScaLAPACK and petsc4py (optional), then DecLib. DecLib's `petsc-cache`
       tarball does **not** include SLEPc; either build our own cached PETSc in
       this repo's CI, or propose adding SLEPc/MUMPS to DecLib's cache workflow
       (needs a separate OK, since it changes DecLib).
-- [ ] CI workflow: build, CTest (1/2/4 ranks), pytest, strict docs build.
-- [ ] `AGENTS.md`/`CLAUDE.md` with build/test commands and conventions.
+- [x] CI workflow: build, CTest (1/2/4 ranks), pytest, strict docs build.
+- [x] `AGENTS.md`/`CLAUDE.md` with build/test commands and conventions.
 
 ### 1.2 Generic layers (no `stag::` outside the mesh backend)
 
 Keep everything above the mesh backend independent of `DMStag`, so a DMPlex
 backend only adds implementations.
 
-- [ ] **`MeshFactory`** (abstract): builds a `DiscreteManifold` from a mesh
+- [x] **`MeshFactory`** (abstract): builds a `DiscreteManifold` from a mesh
       description and a `GridMapping`.
   - `StagBoxMeshFactory`: `stag::Topology<n>` + `stag::UniformGeometry<n>`,
     cells per axis, lengths, periodic/ghosted per axis, stencil width.
   - Placeholder `PlexMeshFactory` interface (not implemented) to make sure the
+    (step 1: `make_mesh_factory` rejects `plex`; the abstract `MeshFactory`
+    and `BoundaryPart` naming are what a DMPlex backend implements)
     abstraction holds: mesh file or generated box, boundary labels.
-- [ ] **`Domain`/boundary naming:** faces named by `BoundaryRegion::face(axis,
+- [x] **`Domain`/boundary naming:** faces named by `BoundaryRegion::face(axis,
       side)` on structured grids and `BoundaryRegion::label(name, value)` on
       unstructured ones; the problem spec refers to boundary parts by name so
       it is backend independent.
-- [ ] **`ProblemSpec`:** n, k, orientation, grid mapping, formulation, problem
+- [x] **`ProblemSpec`:** n, k, orientation, grid mapping, formulation, problem
       type, per-boundary-part BC kind and data, manufactured solution or
       spectrum reference, refinement levels, solver options, outputs.
-- [ ] **`BCTranslator`:** turns a `ProblemSpec`'s BCs into DecLib mechanisms
+- [x] **`BCTranslator`:** turns a `ProblemSpec`'s BCs into DecLib mechanisms
       for the chosen form type and mapping (see 1.3), producing the
       `FormSpace` (with `with_essential` conditions where used) and the
       boundary data/lift for the right-hand side.
@@ -185,26 +191,31 @@ is hosted (for example, a dual-hosted 0-form's extended boundary cells impose
 u = g, a Dirichlet condition, while an unconstrained primal-hosted 0-form gets
 a homogeneous Neumann condition through the dual boundary of ⋆du).
 
-- [ ] Write the full table: rows are (n, k, orientation, mapping), columns
+- [x] Write the full table: rows are (n, k, orientation, mapping), columns
       are (essential, natural), cells give the DecLib mechanism, what is
       constrained or prescribed, and the inhomogeneous-data path.
-- [ ] Mixed BCs per face (e.g. essential on x-low, natural on x-high,
+- [x] Mixed BCs per face (e.g. essential on x-low, natural on x-high,
       periodic in y): confirm `with_essential` and `set_boundary_values` work
       per face for every row.
-- [ ] One small test per table cell: impose the BC on a manufactured
+- [x] One small test per table cell: impose the BC on a manufactured
       solution and check the discrete residual/trace (cheap, coarse grid).
-- [ ] Check that both mappings give the same answer for the same continuous
+- [x] Check that both mappings give the same answer for the same continuous
       problem (up to discretization error, and exactly where the cochain
       spaces coincide).
-- [ ] **Flag gaps** (combinations DecLib can't express yet, e.g. an essential
+- [x] **Flag gaps.** Found in step 1: `hodge_laplacian` on a primal-hosted
+      k-form (k ≥ 1) with essential dofs still imposes tr ⋆u = 0 through δu.
+      Closed locally with the relative Laplacian d P δ + δ d
+      (`hodge_operator`, `BoundaryProjection`); natural conditions on
+      dual-hosted forms go through v = ⋆u. Worth upstreaming to DecLib.
+      Original item: (combinations DecLib can't express yet, e.g. an essential
       condition on a dual-hosted form, or inhomogeneous natural data on a
       primal-hosted form) and record each as a DecLib issue or a local
       workaround, rather than silently skipping it.
-- [ ] The table goes into the theory document (section 2 and 3, see step 5).
+- [x] The table goes into the theory document (section 2 and 3, see step 5).
 
 ### 1.4 Manufactured solutions library
 
-- [ ] `ManufacturedForm`: a smooth k-form given by components on the basis
+- [x] `ManufacturedForm`: a smooth k-form given by components on the basis
       dx^A (same component order as DecLib: by dimension, then axis bit mask),
       with closed-form u, du, δu and Δu, usable through
       `FormSpace::from_function`.
@@ -217,7 +228,7 @@ a homogeneous Neumann condition through the dual boundary of ⋆du).
     frequencies, polynomial × trig) so the source tests are not accidentally
     exact;
   - inhomogeneous-BC variants (nonzero traces) for each BC kind.
-- [ ] Unit tests: analytic d, δ, Δ checked by finite differences, and d∘d = 0,
+- [x] Unit tests: analytic d, δ, Δ checked by finite differences, and d∘d = 0,
       δ∘δ = 0.
 
 ---
@@ -391,24 +402,27 @@ a homogeneous Neumann condition through the dual boundary of ⋆du).
 
 ### 5.2 Theory document (`docs/theory/`)
 
-1. **Differential forms** (drafted in step 1)
-   - [ ] d, ⋆, δ, Δ = dδ + δd on manifolds with boundary; straight and
+1. **Differential forms** (drafted in step 1: `docs/theory/forms.rst`)
+   - [x] d, ⋆, δ, Δ = dδ + δd on manifolds with boundary; straight and
          twisted forms.
-   - [ ] Hodge decomposition, harmonic forms, absolute and relative
+   - [x] Hodge decomposition, harmonic forms, absolute and relative
          cohomology; periodic domains.
-   - [ ] Tangential and normal traces; essential vs natural BCs for the Hodge
+   - [x] Tangential and normal traces; essential vs natural BCs for the Hodge
          Laplacian; per-face mixed BCs.
-   - [ ] Source problem, eigenproblem, solvability, and their mixed weak
+   - [x] Source problem, eigenproblem, solvability, and their mixed weak
          forms.
-   - [ ] Exact spectra and harmonic-form counts on boxes and tori.
-2. **Vector-calculus proxies in 1D, 2D and 3D** (drafted in step 1)
-   - [ ] For each n and k, straight and twisted: proxy fields, d and δ as
+   - [x] Exact spectra and harmonic-form counts on boxes and tori.
+2. **Vector-calculus proxies in 1D, 2D and 3D** (drafted in step 1:
+   `docs/theory/proxies.rst`)
+   - [x] For each n and k, straight and twisted: proxy fields, d and δ as
          grad/curl/rot/div, and Δ (−div grad, curl curl − grad div,
          −grad div, …).
-   - [ ] Each BC in proxy terms (u = 0, n·∇u = 0, n×u = 0, n·u = 0, and the
+   - [x] Each BC in proxy terms (u = 0, n·∇u = 0, n×u = 0, n·u = 0, and the
          second conditions on δu or du).
-   - [ ] The BC mapping table from step 1.3.
-3. **Discrete implementation with DecLib** (filled in during steps 2 and 3)
+   - [x] The BC mapping table from step 1.3.
+3. **Discrete implementation with DecLib** (filled in during steps 2 and 3;
+   step 1 wrote cochains, mappings, boundary mechanisms and the table:
+   `docs/theory/discrete.rst`)
    - [ ] Cochains, primal/dual complexes, both grid mappings, the de Rham map.
    - [ ] Diagonal Hodge star, extended dual cells, essential conditions as
          constrained dofs.
@@ -442,8 +456,10 @@ mesh factory to keep that boundary honest.
 ## Open items
 
 - [ ] Exact CTest rate thresholds (set from the first sweep).
-- [ ] Where CI gets PETSc + SLEPc + MUMPS (own cached build vs extending
+- [x] Where CI gets PETSc + SLEPc + MUMPS (own cached build vs extending
       DecLib's `petsc-cache`).
 - [ ] Slurm/batch support in `hodge-flow run` (later).
-- [ ] Gaps found in the step 1.3 table, to be raised against DecLib.
+- [ ] Gaps found in the step 1.3 table, to be raised against DecLib: make
+      `hodge_laplacian` constrain δu on a space's essential faces (the relative
+      Laplacian), and consider a direct natural-BC mechanism for dual forms.
 - [ ] License.
