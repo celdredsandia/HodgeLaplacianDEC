@@ -13,10 +13,12 @@ what the project does, `TODO.md` for the plan and its status, and
   structured backend (`declib::stag`). Everything else goes through
   `DiscreteManifold`, `FormSpace` and `LinearOperator`, so an unstructured
   (DMPlex) backend only adds a `MeshFactory`.
-- Boundary conditions go through `plan_boundary_conditions()` and
-  `hodge_operator()`; never call `declib::hodge_laplacian()` directly on a
-  space with essential conditions (see "Essential conditions on primal
-  forms" in `docs/theory/discrete.rst`).
+- Boundary conditions go through `plan_boundary_conditions()`; build the
+  operator with `declib::hodge_laplacian(plan.solve_space(M))`. On a space
+  with essential conditions DecLib returns the relative Laplacian
+  d P δ + δ d (see "Essential conditions on primal forms" in
+  `docs/theory/discrete.rst`), so it needs a DecLib that has
+  `declib::boundary_projection`.
 
 ## Build and test
 

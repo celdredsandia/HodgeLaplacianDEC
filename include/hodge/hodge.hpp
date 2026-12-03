@@ -6,7 +6,6 @@
 
 #include "hodge/bc_translator.hpp"
 #include "hodge/form_basis.hpp"
-#include "hodge/laplacian.hpp"
 #include "hodge/manufactured.hpp"
 #include "hodge/mesh_factory.hpp"
 #include "hodge/options.hpp"

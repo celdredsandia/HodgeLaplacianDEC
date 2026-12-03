@@ -24,7 +24,7 @@ std::string explain(Mechanism m)
     case Mechanism::EssentialDofs:
         return "The form's values on boundary cells are constrained (FormSpace::with_essential) and eliminated from "
                "the assembled system (apply_essential); for k >= 1, delta u is also constrained on those cells "
-               "(the Laplacian of the relative cochain complex, see laplacian.hpp).";
+               "(declib::hodge_laplacian builds the Laplacian of the relative cochain complex).";
     case Mechanism::ImplicitNatural:
         return "The form is left unconstrained; the dual boundary cells read by d on the star of the form hold zero, "
                "which imposes tr *u = 0 and tr *du = 0.";

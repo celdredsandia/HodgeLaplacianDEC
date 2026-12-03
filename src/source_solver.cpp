@@ -7,7 +7,6 @@
 #include <declib/operators/essential.hpp>
 #include <declib/operators/pairing.hpp>
 
-#include "hodge/laplacian.hpp"
 #include "hodge/manufactured.hpp"
 #include "hodge/mesh_factory.hpp"
 
@@ -34,7 +33,9 @@ SourceResult solve_source(const ProblemSpec& spec, int level, MPI_Comm comm, con
     const ManufacturedForm w = plan.hodge_dual ? u.star() : u;
 
     const auto V = plan.solve_space(*M);
-    const auto L = hodge_operator(plan, *M);
+    // On a space with essential conditions DecLib builds the relative
+    // Laplacian d P delta + delta d, so apply_essential finishes the job.
+    const auto L = declib::hodge_laplacian(V);
     Mat A = L->assemble(MATAIJ);
     declib::Form b = V->from_function(w.laplacian().function(), w.field_kind());
     declib::Form x = V->zeros();
@@ -65,7 +66,7 @@ SourceResult solve_source(const ProblemSpec& spec, int level, MPI_Comm comm, con
     e.axpy(-1, exact);
     r.error_max = e.norm_max() / exact.norm_max();
     const auto mass = declib::mass(V);
-    const auto pair = declib::Pairing::create(V);
+    const auto pair = declib::TopologicalPairing::create(V);
     const Real ee = (*pair)(e, (*mass)(e));
     const Real uu = (*pair)(exact, (*mass)(exact));
     r.error_l2 = std::sqrt(std::abs(ee) / std::abs(uu));

@@ -23,6 +23,9 @@ jobs:
     env:
       OMP_NUM_THREADS: "1"
       OMP_PROC_BIND: "false"
+      # DecLib branch, tag or commit to build against. Temporarily the branch
+      # of DecLib PR #15 (relative Hodge Laplacian); back to main once it merges.
+      HODGE_DECLIB_GIT_TAG: claude/relative-hodge-laplacian
     steps:
       - uses: actions/checkout@v4
 
@@ -47,7 +50,8 @@ jobs:
           export Kokkos_DIR=/opt/petsc/lib/cmake/Kokkos
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER=mpicc -DCMAKE_CXX_COMPILER=mpicxx \
-            -DHODGE_MPIEXEC_PREFLAGS=--oversubscribe
+            -DHODGE_MPIEXEC_PREFLAGS=--oversubscribe \
+            -DHODGE_DECLIB_GIT_TAG="$HODGE_DECLIB_GIT_TAG"
 
       - name: Build
         run: cmake --build build -j
