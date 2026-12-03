@@ -98,13 +98,15 @@ IS to_monolithic(IS rows, Vec layout, IS field_idx)
     return is;
 }
 
-// W_k (f - delta a_du - a_delta): the right-hand side of the u rows.
+// W_k (f - a_dsigma - delta a_du - a_delta): the right-hand side of the u rows
+// (sigma_bc enters through the elimination of the essential sigma dofs).
 declib::Form u_rhs(const DiscreteProblem& P, bool with_sigma_part)
 {
     declib::Form r = P.source->copy();
     if (with_sigma_part && P.a_laplacian) {
         r.axpy(-1, *P.a_laplacian);
     } else {
+        if (P.a_dsigma) r.axpy(-1, *P.a_dsigma);
         if (P.a_du) r.axpy(-1, (*declib::codifferential(P.V_high))(*P.a_du));
         if (P.a_delta) r.axpy(-1, *P.a_delta);
     }
@@ -166,7 +168,7 @@ void measure(const DiscreteProblem& P, declib::Form& x, const declib::Form* sigm
 
 // ---------------------------------------------------------------- primal
 
-void solve_primal(const DiscreteProblem& P, MPI_Comm comm, const std::string& prefix, SourceResult& r)
+declib::Form solve_primal(const DiscreteProblem& P, MPI_Comm comm, const std::string& prefix, SourceResult& r)
 {
     declib::Form b = u_rhs(P, true);
     declib::Form x = P.V->zeros();
@@ -234,11 +236,12 @@ void solve_primal(const DiscreteProblem& P, MPI_Comm comm, const std::string& pr
     }
     check(VecGetSize(P.w, &r.dofs));
     measure(P, x, nullptr, r);
+    return x;
 }
 
 // ---------------------------------------------------------------- mixed
 
-void solve_mixed(const DiscreteProblem& P, MPI_Comm comm, const std::string& prefix, SourceResult& r)
+declib::Form solve_mixed(const DiscreteProblem& P, MPI_Comm comm, const std::string& prefix, SourceResult& r)
 {
     const auto S = assemble_mixed(P);
     Vec xm, bm;
@@ -254,7 +257,7 @@ void solve_mixed(const DiscreteProblem& P, MPI_Comm comm, const std::string& pre
         check(VecISCopy(bm, S->is_sigma, SCATTER_FORWARD, bs.global_vec()));
     }
 
-    // Essential conditions: sigma = 0 and u = exact on the essential faces.
+    // Essential conditions: u = exact and sigma = tr delta u on the essential faces.
     if (P.has_essential_dofs()) {
         Vec m = free_mask(P);
         declib::Form xu = P.solution->copy();
@@ -263,6 +266,7 @@ void solve_mixed(const DiscreteProblem& P, MPI_Comm comm, const std::string& pre
         check(VecPointwiseMult(t, m, xu.global_vec()));
         check(VecAXPY(xu.global_vec(), -1, t)); // exact values on constrained dofs only
         check(VecISCopy(xm, S->is_u, SCATTER_FORWARD, xu.global_vec()));
+        if (P.sigma_bc) check(VecISCopy(xm, S->is_sigma, SCATTER_FORWARD, P.sigma_bc->global_vec()));
         check(VecDestroy(&t));
         check(VecDestroy(&m));
         const declib::Form layout_u = P.V0->zeros();
@@ -366,23 +370,29 @@ void solve_mixed(const DiscreteProblem& P, MPI_Comm comm, const std::string& pre
     check(VecDestroy(&xm));
     check(VecDestroy(&bm));
     measure(P, x, &sigma, r);
+    return x;
 }
 
 } // namespace
 
+SourceResult solve_discrete(const DiscreteProblem& P, MPI_Comm comm, const char* prefix,
+                            std::optional<declib::Form>* solution)
+{
+    SourceResult r;
+    r.level = P.level;
+    r.h = P.h;
+    r.harmonic = static_cast<int>(P.harmonic.size());
+    declib::Form x = (P.spec.formulation == Formulation::Mixed && P.V_low)
+                         ? solve_mixed(P, comm, prefix, r)
+                         : solve_primal(P, comm, prefix, r); // k = 0: the mixed system has no sigma
+    if (solution) solution->emplace(std::move(x));
+    return r;
+}
+
 SourceResult solve_source(const ProblemSpec& spec, int level, MPI_Comm comm, const char* prefix)
 {
     if (spec.problem != ProblemKind::Source) throw SpecError("solve_source needs a source problem");
-    const auto P = DiscreteProblem::build(spec, level, comm);
-    SourceResult r;
-    r.level = level;
-    r.h = P->h;
-    r.harmonic = static_cast<int>(P->harmonic.size());
-    if (spec.formulation == Formulation::Mixed && P->V_low)
-        solve_mixed(*P, comm, prefix, r);
-    else
-        solve_primal(*P, comm, prefix, r); // k = 0: the mixed system has no sigma
-    return r;
+    return solve_discrete(*DiscreteProblem::build(spec, level, comm), comm, prefix);
 }
 
 std::vector<SourceResult> convergence_study(const ProblemSpec& spec, MPI_Comm comm, const char* prefix)
@@ -415,12 +425,12 @@ void write_csv(std::ostream& out, const ProblemSpec& spec, const std::vector<Sou
     std::string bc;
     for (std::size_t a = 0; a < spec.boundary.size(); ++a) {
         const auto& b = spec.boundary[a];
-        bc += (a ? ";" : "") + axis_name(static_cast<int>(a)) + ":" +
+        bc += std::string(a ? ";" : "") + axis_name(static_cast<int>(a)) + ":" +
               (b.is_periodic() ? std::string("periodic") : to_string(b.low) + "/" + to_string(b.high));
     }
     for (const auto& r : results) {
         std::string cells;
-        for (auto c : spec.cells_at(r.level)) cells += (cells.empty() ? "" : "x") + std::to_string(c);
+        for (auto c : spec.cells_at(r.level)) cells += std::string(cells.empty() ? "" : "x") + std::to_string(c);
         out << spec.dimension << ',' << spec.degree << ',' << to_string(spec.orientation) << ','
             << to_string(spec.mapping) << ',' << to_string(spec.formulation) << ',' << to_string(spec.primal_operator)
             << ',' << (spec.matrix_free ? 1 : 0) << ',' << bc << ',' << to_string(spec.boundary_data) << ','

@@ -8,25 +8,33 @@
  * parts that boundary data adds to \f$\delta u\f$, \f$du\f$ and
  * \f$\Delta u\f$, and a basis of the discrete harmonic forms.
  *
- * Boundary data reaches the discrete problem in three ways, one per
- * mechanism of the BCPlan:
+ * An essential face carries two traces, \f$\mathrm{tr}\,u\f$ and
+ * \f$\mathrm{tr}\,\delta u\f$; a natural face carries \f$\mathrm{tr}\star u\f$
+ * and \f$\mathrm{tr}\star du\f$. Boundary data reaches the discrete problem
+ * in three ways, one per mechanism of the BCPlan:
  *
  * - **Essential dofs:** the conditions carry the exact solution as their
- *   value, so declib::apply_essential() writes the data into the solution.
+ *   value, so declib::apply_essential() writes \f$\mathrm{tr}\,u\f$ into
+ *   the solution. \f$\sigma = \delta u\f$ takes the values
+ *   \f$g_\sigma\f$ of \f$\mathrm{tr}\,\delta u\f$ on the (k-1)-dofs of
+ *   the essential regions, where the projection \f$P\f$ removes
+ *   \f$\delta x\f$.
  * - **Dual boundary cells:** a dual-hosted form's tangential trace sits on
  *   its extended dual boundary cells. A lift (zero owned values, data on the
  *   boundary cells) gives the affine part \f$d\,\mathrm{lift}\f$ of
- *   \f$du\f$.
+ *   \f$du\f$; a lift of \f$\mathrm{tr}\,\delta u\f$ on the boundary
+ *   cells of \f$\sigma\f$ gives the affine part \f$a_{d\sigma}\f$ of
+ *   \f$d\sigma\f$.
  * - **Implicit natural:** for a primal-hosted form, \f$\delta = \pm\star d
  *   \star\f$ reads the boundary cells of \f$\star u\f$ and \f$\star du\f$.
  *   Lifts of \f$\mathrm{tr}\star u\f$ and \f$\mathrm{tr}\star du\f$ on those
  *   spaces give the affine parts of \f$\delta u\f$ and of \f$\delta(du)\f$.
  *
- * With \f$\sigma = \delta u + a_\sigma\f$ and \f$du + a_{du}\f$, the discrete
- * equation is
- * \f$\Delta u = d P (\delta u + a_\sigma) + \delta(du + a_{du}) + a_{\delta}\f$,
+ * With \f$\sigma = P(\delta u + a_\sigma) + g_\sigma\f$ and \f$du + a_{du}\f$,
+ * the discrete equation is
+ * \f$\Delta u = d\sigma + a_{d\sigma} + \delta(du + a_{du}) + a_{\delta}\f$,
  * so the right-hand side is \f$f - a_\Delta\f$ with
- * \f$a_\Delta = d P a_\sigma + \delta a_{du} + a_\delta\f$.
+ * \f$a_\Delta = d (P a_\sigma + g_\sigma) + a_{d\sigma} + \delta a_{du} + a_\delta\f$.
  */
 #pragma once
 
@@ -83,7 +91,7 @@ struct DiscreteProblem {
     Real h = 0;                                     ///< Mesh size.
     BCPlan plan;                                    ///< How the conditions are imposed.
     std::shared_ptr<const declib::DiscreteManifold> manifold; ///< The mesh.
-    ManufacturedForm exact;                         ///< Exact solved form (\f$u\f$, or \f$\star u\f$ under the Hodge dual).
+    ManufacturedForm exact{1, 0};                   ///< Exact solved form (\f$u\f$, or \f$\star u\f$ under the Hodge dual).
     std::vector<AxisBC> solve_boundary;             ///< Per-axis conditions on the solved form.
     declib::SpacePtr V;                             ///< Solved space, with essential conditions carrying the exact values.
     declib::SpacePtr V0;                            ///< Solved space without conditions.
@@ -96,13 +104,19 @@ struct DiscreteProblem {
     std::optional<declib::Form> source;             ///< De Rham projection of \f$f = \Delta u\f$.
     std::optional<declib::Form> solution;           ///< De Rham projection of the exact solved form.
     std::optional<declib::Form> a_sigma;            ///< Affine part of \f$\delta u\f$ (natural data on primal-hosted forms).
+    std::optional<declib::Form> sigma_bc;           ///< \f$\mathrm{tr}\,\delta u\f$ on the (k-1)-dofs of essential regions, zero elsewhere (essential dofs).
+    std::optional<declib::Form> a_dsigma;           ///< Affine part of \f$d\sigma\f$: \f$d\f$ of \f$\mathrm{tr}\,\delta u\f$ on the dual boundary cells of \f$\sigma\f$.
     std::optional<declib::Form> a_du;               ///< Affine part of \f$du\f$ (data on dual boundary cells).
     std::optional<declib::Form> a_delta;            ///< Affine part of \f$\delta(du)\f$ (natural data on primal-hosted forms).
-    std::optional<declib::Form> a_laplacian;        ///< \f$a_\Delta = d P a_\sigma + \delta a_{du} + a_\delta\f$, in V.
+    std::optional<declib::Form> a_laplacian;        ///< \f$a_\Delta = d (P a_\sigma + g_\sigma) + a_{d\sigma} + \delta a_{du} + a_\delta\f$, in V.
     std::vector<declib::Form> harmonic;             ///< Discrete harmonic forms, orthonormal in the inner product.
 
-    /// @brief Build the problem of @p spec at @p level.
-    static std::unique_ptr<DiscreteProblem> build(const ProblemSpec& spec, int level, MPI_Comm comm);
+    /**
+     * @brief Build the problem of @p spec at @p level.
+     * @param exact_u The exact solution \f$u\f$; ManufacturedForm::exact_solution() when not given.
+     */
+    static std::unique_ptr<DiscreteProblem> build(const ProblemSpec& spec, int level, MPI_Comm comm,
+                                                  const std::optional<ManufacturedForm>& exact_u = std::nullopt);
 
     DiscreteProblem() = default;
     DiscreteProblem(const DiscreteProblem&) = delete;
@@ -115,7 +129,7 @@ struct DiscreteProblem {
     /// @brief Remove the harmonic part of @p x and put in that of the exact solution.
     void fix_harmonic_part(declib::Form& x) const;
 
-    /// @brief \f$P(\delta x + a_\sigma)\f$, the discrete \f$\delta u\f$ of a solution @p x (needs \f$k \ge 1\f$).
+    /// @brief \f$P(\delta x + a_\sigma) + g_\sigma\f$, the discrete \f$\delta u\f$ of a solution @p x (needs \f$k \ge 1\f$).
     [[nodiscard]] declib::Form codifferential_of(const declib::Form& x) const;
 
     /// @brief \f$dx + a_{du}\f$, the discrete \f$du\f$ of a solution @p x (needs \f$k < n\f$).

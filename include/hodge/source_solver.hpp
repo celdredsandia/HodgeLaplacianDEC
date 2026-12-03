@@ -24,14 +24,19 @@
 #pragma once
 
 #include <iosfwd>
+#include <optional>
 #include <vector>
 
 #include <mpi.h>
 #include <petscksp.h>
 
+#include <declib/forms/form.hpp>
+
 #include "hodge/problem_spec.hpp"
 
 namespace hodge {
+
+struct DiscreteProblem;
 
 /// @brief Outcome of one solve at one refinement level.
 struct SourceResult {
@@ -62,6 +67,18 @@ struct SourceResult {
  */
 [[nodiscard]] SourceResult solve_source(const ProblemSpec& spec, int level, MPI_Comm comm,
                                         const char* prefix = "hodge_");
+
+/**
+ * @brief Solve a problem that is already built, with its own source and data.
+ *
+ * solve_source() builds the DiscreteProblem and calls this. Tests use it to
+ * change the source first, for example in the Hodge-star conjugacy check.
+ *
+ * @param solution If given, receives the solved form, with the harmonic part
+ *        of the exact solution.
+ */
+[[nodiscard]] SourceResult solve_discrete(const DiscreteProblem& problem, MPI_Comm comm, const char* prefix = "hodge_",
+                                          std::optional<declib::Form>* solution = nullptr);
 
 /// @brief solve_source() at levels \f$0, \dots, \f$ `spec.levels - 1`.
 [[nodiscard]] std::vector<SourceResult> convergence_study(const ProblemSpec& spec, MPI_Comm comm,

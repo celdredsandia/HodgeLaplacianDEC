@@ -3,7 +3,6 @@
 #include <cmath>
 #include <numbers>
 
-#include "hodge/bc_translator.hpp"
 #include "hodge/form_basis.hpp"
 
 namespace hodge {
@@ -115,7 +114,7 @@ ManufacturedForm ManufacturedForm::for_spec(const ProblemSpec& spec, int modes)
     return separable(spec, spec.degree, {}, modes, 0);
 }
 
-ManufacturedForm ManufacturedForm::exact_solution(const ProblemSpec& spec, const BCPlan& plan)
+ManufacturedForm ManufacturedForm::exact_solution(const ProblemSpec& spec)
 {
     const int n = spec.dimension;
     const int k = spec.degree;
@@ -128,8 +127,9 @@ ManufacturedForm ManufacturedForm::exact_solution(const ProblemSpec& spec, const
             natural = natural || kind == BCKind::Natural;
         }
     if (essential && k < n) u = u.combine(1, separable(spec, k + 1, {BCKind::Essential}, 1, 1).codifferential(), 1);
+    if (essential && k >= 1) u = u.combine(1, separable(spec, k - 1, {}, 1, 4).d(), 1);
     if (natural && k >= 1) u = u.combine(1, separable(spec, k - 1, {BCKind::Natural}, 1, 2).d(), 1);
-    if (natural && k == 0 && !plan.hodge_dual) u = u.combine(1, separable(spec, 0, {BCKind::Natural}, 1, 3), 1);
+    if (natural && k < n) u = u.combine(1, separable(spec, k + 1, {}, 1, 3).codifferential(), 1);
     return u;
 }
 

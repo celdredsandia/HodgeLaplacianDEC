@@ -18,6 +18,7 @@ add_executable(hodge_tests
   test_manufactured.cpp
   test_bc_plan.cpp
   test_bc_solve.cpp
+  test_source.cpp
 )
 target_link_libraries(hodge_tests PRIVATE Hodge::hodge GTest::gtest)
 

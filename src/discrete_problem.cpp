@@ -96,7 +96,8 @@ DiscreteProblem::~DiscreteProblem()
     VecDestroy(&p_low);
 }
 
-std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec, int level, MPI_Comm comm)
+std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec, int level, MPI_Comm comm,
+                                                        const std::optional<ManufacturedForm>& exact_u)
 {
     auto P = std::make_unique<DiscreteProblem>();
     P->spec = spec;
@@ -109,7 +110,7 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
     const auto& M = *P->manifold;
     const int n = spec.dimension;
 
-    const ManufacturedForm u = ManufacturedForm::exact_solution(spec, plan);
+    const ManufacturedForm u = exact_u ? *exact_u : ManufacturedForm::exact_solution(spec);
     P->exact = plan.hodge_dual ? u.star() : u;
     const ManufacturedForm& w = P->exact;
     const int k = w.degree();
@@ -181,13 +182,36 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
                 lift.set_boundary_values(f.region, w.function(), w.field_kind());
         P->a_du.emplace((*declib::ExteriorDerivative::create(P->V0))(lift));
     }
-    if (P->a_sigma || P->a_du || P->a_delta) {
+    if (k > 0) {
+        // tr delta u: on the (k-1)-dofs of essential regions, or on the
+        // extended dual boundary cells of sigma.
+        const ManufacturedForm dw = w.codifferential();
+        if (!conditions.empty()) {
+            declib::Form g = P->V_low->from_function(dw.function(), dw.field_kind());
+            Vec t;
+            check(VecDuplicate(P->p_low, &t));
+            check(VecPointwiseMult(t, P->p_low, g.global_vec()));
+            check(VecAXPY(g.global_vec(), -1, t)); // (1 - P) g
+            check(VecDestroy(&t));
+            P->sigma_bc.emplace(std::move(g));
+        }
+        if (dual_cells) {
+            declib::Form lift = P->V_low->zeros();
+            for (const auto& f : plan.faces)
+                if (f.mechanism == Mechanism::DualBoundaryCells)
+                    lift.set_boundary_values(f.region, dw.function(), dw.field_kind());
+            P->a_dsigma.emplace((*declib::ExteriorDerivative::create(P->V_low))(lift));
+        }
+    }
+    if (P->a_sigma || P->a_du || P->a_delta || P->sigma_bc || P->a_dsigma) {
         declib::Form a = P->V0->zeros();
         if (P->a_sigma) {
             declib::Form s = P->a_sigma->copy();
             check(VecPointwiseMult(s.global_vec(), s.global_vec(), P->p_low));
             a.axpy(1, (*declib::ExteriorDerivative::create(P->V_low))(s));
         }
+        if (P->sigma_bc) a.axpy(1, (*declib::ExteriorDerivative::create(P->V_low))(*P->sigma_bc));
+        if (P->a_dsigma) a.axpy(1, *P->a_dsigma);
         if (P->a_du) a.axpy(1, (*declib::codifferential(P->V_high))(*P->a_du));
         if (P->a_delta) a.axpy(1, *P->a_delta);
         P->a_laplacian.emplace(std::move(a));
@@ -219,6 +243,7 @@ declib::Form DiscreteProblem::codifferential_of(const declib::Form& x) const
     declib::Form s = (*declib::codifferential(V0))(x);
     if (a_sigma) s.axpy(1, *a_sigma);
     check(VecPointwiseMult(s.global_vec(), s.global_vec(), p_low));
+    if (sigma_bc) s.axpy(1, *sigma_bc);
     return s;
 }
 

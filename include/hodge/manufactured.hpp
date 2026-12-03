@@ -28,7 +28,6 @@
 
 namespace hodge {
 
-struct BCPlan;
 
 /// @brief \f$a \prod_{j<n} \sin(\omega_j x_j + \varphi_j)\f$.
 struct TrigTerm {
@@ -81,24 +80,26 @@ public:
     /**
      * @brief The exact solution of the source problem of @p spec.
      *
-     * for_spec(), plus, with BoundaryData::Inhomogeneous, terms with
-     * nonzero boundary data that keep the second condition of each face
-     * homogeneous (the only data the discrete operators take):
+     * for_spec(), plus, with BoundaryData::Inhomogeneous, one term for each
+     * of the four boundary traces (essential faces carry \f$\mathrm{tr}\,u\f$
+     * and \f$\mathrm{tr}\,\delta u\f$, natural faces \f$\mathrm{tr}\star u\f$
+     * and \f$\mathrm{tr}\star du\f$), each nonzero in one trace only:
      *
-     * - essential faces, \f$k < n\f$: \f$\delta\chi\f$ for a separable
-     *   \f$(k+1)\f$-form \f$\chi\f$ that is free on the essential faces and
-     *   satisfies the natural conditions on the others, so
-     *   \f$\mathrm{tr}\,u \ne 0\f$ while \f$\delta(\delta\chi) = 0\f$;
-     * - natural faces, \f$k \ge 1\f$: \f$d\psi\f$ for a separable
-     *   \f$(k-1)\f$-form free on the natural faces, so
-     *   \f$\mathrm{tr}\star u \ne 0\f$ while \f$d(d\psi) = 0\f$;
-     * - natural faces of a primal-hosted 0-form: a separable 0-form free on
-     *   them, so \f$\mathrm{tr}\star du \ne 0\f$ (Neumann data).
+     * - essential, \f$k < n\f$: \f$\delta\chi_1\f$ with \f$\chi_1\f$ free on the
+     *   essential faces, so \f$\mathrm{tr}\,u \ne 0\f$ and \f$\delta(\delta\chi_1) = 0\f$;
+     * - essential, \f$k \ge 1\f$: \f$d\phi\f$ with \f$\phi\f$ homogeneous, so
+     *   \f$\mathrm{tr}\,d\phi = 0\f$ and \f$\mathrm{tr}\,\delta d\phi \ne 0\f$;
+     * - natural, \f$k \ge 1\f$: \f$d\psi\f$ with \f$\psi\f$ free on the natural
+     *   faces, so \f$\mathrm{tr}\star u \ne 0\f$ and \f$d(d\psi) = 0\f$;
+     * - natural, \f$k < n\f$: \f$\delta\chi_2\f$ with \f$\chi_2\f$ homogeneous, so
+     *   \f$\mathrm{tr}\star\delta\chi_2 = 0\f$ and \f$\mathrm{tr}\star d\delta\chi_2 \ne 0\f$
+     *   (Neumann data for \f$k = 0\f$).
      *
-     * The essential and natural classes are each closed under \f$d\f$ and
-     * \f$\delta\f$ face by face, so the added terms keep all other conditions.
+     * "Free" and "homogeneous" refer to separable(); the essential and
+     * natural classes are each closed under \f$d\f$ and \f$\delta\f$ face by
+     * face, so each term keeps the other conditions homogeneous.
      */
-    [[nodiscard]] static ManufacturedForm exact_solution(const ProblemSpec& spec, const BCPlan& plan);
+    [[nodiscard]] static ManufacturedForm exact_solution(const ProblemSpec& spec);
 
     /// @brief Dimension \f$n\f$.
     [[nodiscard]] int dimension() const noexcept { return n_; }
