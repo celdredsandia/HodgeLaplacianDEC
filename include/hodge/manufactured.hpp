@@ -62,6 +62,7 @@ public:
      * ones. Each component gets two modes so that the solution is not a
      * single eigenform.
      *
+     * @param spec The problem: dimension, degree, lengths and face kinds.
      * @param modes Number of terms per component (1 gives an exact eigenform per component).
      */
     [[nodiscard]] static ManufacturedForm for_spec(const ProblemSpec& spec, int modes = 2);

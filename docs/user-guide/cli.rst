@@ -10,7 +10,8 @@ observed convergence rates.
 
    hodge-cli -hodge_dim 2 -hodge_k 1 -hodge_orientation twisted \
              -hodge_bc_x_low essential -hodge_bc_x_high natural -hodge_bc_y essential \
-             -hodge_cells 8 -hodge_levels 4 -hodge_solve
+             -hodge_bc_data inhomogeneous -hodge_formulation mixed \
+             -hodge_cells 8 -hodge_levels 4 -hodge_solve -hodge_csv run.csv
 
 Problem options
 ---------------
@@ -29,7 +30,12 @@ Problem options
    * - ``-hodge_mapping``
      - ``straight_on_primal`` (default), ``twisted_on_primal``
    * - ``-hodge_formulation``
-     - ``primal`` (step 1), ``mixed`` (step 2)
+     - ``primal`` (default) or ``mixed``; both give the same solution (see :doc:`../theory/discrete`)
+   * - ``-hodge_operator``
+     - primal operator: ``declib`` (``declib::hodge_laplacian``, default) or ``composed`` (built here from
+       :math:`d`, :math:`\star` and :math:`\star^{-1}`, as a check)
+   * - ``-hodge_matrix_free``
+     - apply the primal ``declib`` operator without assembling it (no preconditioner by default)
    * - ``-hodge_problem``
      - ``source``, ``eigen`` (step 3)
    * - ``-hodge_bc_x`` (``_y``, ``_z``)
@@ -44,6 +50,10 @@ Problem options
      - number of refinement levels and the cell factor between them
    * - ``-hodge_manufactured``
      - manufactured-solution family (``trig``)
+   * - ``-hodge_bc_data``
+     - ``homogeneous`` (default) or ``inhomogeneous``: nonzero data in all four boundary traces
+       (:math:`\tr u`, :math:`\tr\delta u` on essential faces, :math:`\tr\star u`, :math:`\tr\star du` on
+       natural faces)
 
 Actions
 -------
@@ -53,5 +63,35 @@ Actions
 ``-hodge_bc_table``
    Print the boundary-condition mapping table (see :doc:`../theory/discrete`).
 ``-hodge_solve``
-   Solve on every level. The linear solver takes PETSc options with prefix
-   ``hodge_`` (for example ``-hodge_ksp_type cg -hodge_pc_type gamg``).
+   Solve on every level and print one row per level: mesh size, global
+   unknowns, number of harmonic forms, the relative max-norm and discrete
+   :math:`L^2` errors of :math:`u`, the :math:`L^2` errors of :math:`du` and
+   :math:`\delta u`, and the Krylov iterations; then the observed rates
+   between levels. Errors are taken against the de Rham projection of the
+   exact solution, after the harmonic part of the computed solution is set to
+   that of the exact one.
+``-hodge_csv FILE``
+   With ``-hodge_solve``, also write the results to ``FILE`` as CSV, one row
+   per level with the problem description in the leading columns.
+
+Linear solvers
+--------------
+
+The primal system is symmetric positive semi-definite and uses CG with GAMG
+(no preconditioner when matrix-free), relative tolerance
+:math:`10^{-12}`, under the options prefix ``hodge_``. The mixed system uses
+FGMRES with a full Schur-complement ``PCFIELDSPLIT`` under the prefix
+``hodge_mixed_``, with fields ``sigma`` and ``u``. The :math:`\sigma` block is
+diagonal, so ``selfp`` gives the exact Schur complement and FGMRES converges
+in one iteration; the inner solves default to
+
+.. code-block:: text
+
+   -hodge_mixed_fieldsplit_sigma_ksp_type preonly -hodge_mixed_fieldsplit_sigma_pc_type jacobi
+   -hodge_mixed_fieldsplit_u_ksp_type cg -hodge_mixed_fieldsplit_u_pc_type gamg
+   -hodge_mixed_fieldsplit_u_ksp_rtol 1e-13
+
+Any of these can be overridden on the command line. Harmonic forms are
+attached to both systems as a null space. MUMPS is a robust direct fallback
+when there are none, for example
+``-hodge_ksp_type preonly -hodge_pc_type lu -hodge_pc_factor_mat_solver_type mumps``.

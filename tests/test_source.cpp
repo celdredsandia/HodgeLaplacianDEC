@@ -205,6 +205,25 @@ TEST(Source, FormulationsAgree)
                     }
 }
 
+// A straight form under one grid mapping and a twisted form under the other
+// live on the same cells with the same operators: the results coincide.
+TEST(Source, MappingsAgree)
+{
+    for (int n = 1; n <= 3; ++n)
+        for (const auto& c : boundary_sets(n))
+            for (int k = 0; k <= n; ++k) {
+                const auto a = spec_for(n, k, Orientation::Straight, GridMapping::straight_on_primal(), c.bc);
+                const auto b = spec_for(n, k, Orientation::Twisted, GridMapping::twisted_on_primal(), c.bc);
+                SCOPED_TRACE(test::label(a));
+                const auto ra = solve_source(a, 0, PETSC_COMM_WORLD);
+                const auto rb = solve_source(b, 0, PETSC_COMM_WORLD);
+                EXPECT_EQ(ra.dofs, rb.dofs);
+                EXPECT_EQ(ra.harmonic, rb.harmonic);
+                EXPECT_NEAR(ra.error_l2, rb.error_l2, 1e-8 * ra.error_l2 + 1e-12);
+                EXPECT_NEAR(ra.error_max, rb.error_max, 1e-8 * ra.error_max + 1e-12);
+            }
+}
+
 // Under the Hodge star, the twisted k-form problem is the straight
 // (n-k)-form problem with the dual conditions: the operators, the boundary
 // data and the harmonic forms correspond exactly. Given the starred source,

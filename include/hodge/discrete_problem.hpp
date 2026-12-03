@@ -113,6 +113,9 @@ struct DiscreteProblem {
 
     /**
      * @brief Build the problem of @p spec at @p level.
+     * @param spec The problem.
+     * @param level Refinement level.
+     * @param comm Communicator of the mesh.
      * @param exact_u The exact solution \f$u\f$; ManufacturedForm::exact_solution() when not given.
      */
     static std::unique_ptr<DiscreteProblem> build(const ProblemSpec& spec, int level, MPI_Comm comm,

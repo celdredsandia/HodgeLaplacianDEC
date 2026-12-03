@@ -61,6 +61,9 @@ struct SourceResult {
  * solution. Relative errors fall back to absolute ones when the exact norm
  * vanishes.
  *
+ * @param spec The problem.
+ * @param level Refinement level.
+ * @param comm Communicator of the mesh and solvers.
  * @param prefix Options prefix of the primal `KSP`; the mixed one uses
  *        @p prefix followed by `mixed_`.
  * @throws SpecError for eigen problems.
@@ -74,6 +77,9 @@ struct SourceResult {
  * solve_source() builds the DiscreteProblem and calls this. Tests use it to
  * change the source first, for example in the Hodge-star conjugacy check.
  *
+ * @param problem The built problem.
+ * @param comm Communicator of the problem's mesh.
+ * @param prefix Options prefix, as for solve_source().
  * @param solution If given, receives the solved form, with the harmonic part
  *        of the exact solution.
  */
