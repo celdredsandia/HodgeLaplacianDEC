@@ -64,10 +64,10 @@ Essential conditions on primal forms
    :math:`\tr u`. For :math:`k = 0` that is all (there is no :math:`\delta u`).
    For :math:`k \ge 1`, however, the zero extended data of :math:`\star u`
    would still impose :math:`\tr\star u = 0` through :math:`\delta u` instead
-   of :math:`\tr\delta u = 0`, and the solution does not converge (the step 1
-   tests found this, for example for a primal 1-form in 1D). The correct
-   operator is the Laplacian of the *relative* cochain complex, in which
-   :math:`\sigma = \delta u` is constrained on the essential faces as well:
+   of :math:`\tr\delta u = 0`, and the solution would not converge. The
+   correct operator is the Laplacian of the *relative* cochain complex, in
+   which :math:`\sigma = \delta u` is constrained on the essential faces as
+   well:
 
    .. math::
 
@@ -76,8 +76,10 @@ Essential conditions on primal forms
    where :math:`P_{k-1}` zeroes the boundary values of :math:`(k-1)`-forms on
    the essential faces and the boundary values of :math:`u` are eliminated by
    ``apply_essential``. This is exactly the eliminated mixed problem with
-   :math:`\sigma` and :math:`u` in the relative spaces
-   (``hodge::hodge_operator``, ``hodge::BoundaryProjection``).
+   :math:`\sigma` and :math:`u` in the relative spaces.
+   ``declib::hodge_laplacian`` builds :math:`\Delta_E` whenever its space
+   carries essential conditions, with ``declib::boundary_projection`` as
+   :math:`P_{k-1}`, so HodgeLaplacianDEC calls it directly.
 
 Natural conditions on dual forms
    DecLib has no direct mechanism (the extended dual cells always carry the
