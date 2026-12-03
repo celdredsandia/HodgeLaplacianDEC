@@ -19,6 +19,7 @@
 #pragma once
 
 #include <array>
+#include <initializer_list>
 #include <vector>
 
 #include <declib/geometry/geometry.hpp>
@@ -26,6 +27,8 @@
 #include "hodge/problem_spec.hpp"
 
 namespace hodge {
+
+struct BCPlan;
 
 /// @brief \f$a \prod_{j<n} \sin(\omega_j x_j + \varphi_j)\f$.
 struct TrigTerm {
@@ -63,6 +66,39 @@ public:
      * @param modes Number of terms per component (1 gives an exact eigenform per component).
      */
     [[nodiscard]] static ManufacturedForm for_spec(const ProblemSpec& spec, int modes = 2);
+
+    /**
+     * @brief A separable form whose factors follow the faces of @p spec, with some faces left free.
+     *
+     * Like for_spec(), except that faces whose kind is in @p free_kinds put
+     * no condition on the factors (their frequencies and phases are generic,
+     * so the traces there are nonzero). @p variant shifts the frequencies and
+     * phases so that different calls give different forms.
+     */
+    [[nodiscard]] static ManufacturedForm separable(const ProblemSpec& spec, int degree,
+                                                    std::initializer_list<BCKind> free_kinds, int modes, int variant);
+
+    /**
+     * @brief The exact solution of the source problem of @p spec.
+     *
+     * for_spec(), plus, with BoundaryData::Inhomogeneous, terms with
+     * nonzero boundary data that keep the second condition of each face
+     * homogeneous (the only data the discrete operators take):
+     *
+     * - essential faces, \f$k < n\f$: \f$\delta\chi\f$ for a separable
+     *   \f$(k+1)\f$-form \f$\chi\f$ that is free on the essential faces and
+     *   satisfies the natural conditions on the others, so
+     *   \f$\mathrm{tr}\,u \ne 0\f$ while \f$\delta(\delta\chi) = 0\f$;
+     * - natural faces, \f$k \ge 1\f$: \f$d\psi\f$ for a separable
+     *   \f$(k-1)\f$-form free on the natural faces, so
+     *   \f$\mathrm{tr}\star u \ne 0\f$ while \f$d(d\psi) = 0\f$;
+     * - natural faces of a primal-hosted 0-form: a separable 0-form free on
+     *   them, so \f$\mathrm{tr}\star du \ne 0\f$ (Neumann data).
+     *
+     * The essential and natural classes are each closed under \f$d\f$ and
+     * \f$\delta\f$ face by face, so the added terms keep all other conditions.
+     */
+    [[nodiscard]] static ManufacturedForm exact_solution(const ProblemSpec& spec, const BCPlan& plan);
 
     /// @brief Dimension \f$n\f$.
     [[nodiscard]] int dimension() const noexcept { return n_; }

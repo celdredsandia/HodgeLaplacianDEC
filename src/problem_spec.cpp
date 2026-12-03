@@ -42,6 +42,8 @@ void ProblemSpec::validate() const
     if (mesh.refinement_factor < 2) fail("refinement_factor must be at least 2");
     if (levels < 1) fail("levels must be at least 1");
     if (manufactured != "trig") fail("unknown manufactured solution '" + manufactured + "' (expected trig)");
+    if (matrix_free && formulation != Formulation::Primal) fail("matrix_free needs the primal formulation");
+    if (matrix_free && primal_operator != PrimalOperator::DecLib) fail("matrix_free needs the declib primal operator");
 }
 
 std::vector<PetscInt> ProblemSpec::cells_at(int level) const
@@ -64,7 +66,11 @@ std::string ProblemSpec::summary() const
 {
     std::ostringstream s;
     s << to_string(problem) << " n=" << dimension << " k=" << degree << " " << to_string(orientation) << " "
-      << to_string(mapping) << " " << to_string(formulation) << " bc=";
+      << to_string(mapping) << " " << to_string(formulation);
+    if (formulation == Formulation::Primal && primal_operator != PrimalOperator::DecLib)
+        s << "(" << to_string(primal_operator) << ")";
+    if (matrix_free) s << "(matrix-free)";
+    s << " data=" << to_string(boundary_data) << " bc=";
     for (std::size_t a = 0; a < boundary.size(); ++a) {
         const auto& b = boundary[a];
         s << (a ? "," : "") << axis_name(static_cast<int>(a)) << ":";

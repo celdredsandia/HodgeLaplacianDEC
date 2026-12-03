@@ -3,6 +3,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "hodge/bc_translator.hpp"
 #include "hodge/form_basis.hpp"
 
 namespace hodge {
@@ -35,16 +36,53 @@ Real TrigTerm::omega2(int n) const noexcept
 
 ManufacturedForm::ManufacturedForm(int n, int k) : n_(n), k_(k), comps_(static_cast<std::size_t>(binomial(n, k))) {}
 
-ManufacturedForm ManufacturedForm::for_spec(const ProblemSpec& spec, int modes)
+namespace {
+
+// Shape of a factor at one face: it vanishes there (sine-type), its
+// derivative vanishes there (cosine-type), or nothing is imposed.
+enum class Shape { Zero, Flat, Free };
+
+// Frequency and phase of sin(omega x + phase) on [0, L] with the given
+// shapes at x = 0 and x = L; m >= 1 picks the mode.
+void factor(Shape lo, Shape hi, int m, Real L, int variant, int j, Real& omega, Real& phase)
+{
+    const Real generic = (m + 0.35 + 0.1 * variant) * pi / L;
+    const Real p0 = 0.4 + 0.3 * j + 0.2 * variant;
+    if (lo != Shape::Free && hi != Shape::Free) {
+        omega = (lo == hi ? m : m - 0.5) * pi / L;
+        phase = lo == Shape::Zero ? 0 : pi / 2;
+    } else if (lo != Shape::Free) {
+        omega = generic;
+        phase = lo == Shape::Zero ? 0 : pi / 2;
+    } else if (hi != Shape::Free) {
+        // sin(-omega x + omega L [+ pi/2]): the same shape at x = L.
+        omega = -generic;
+        phase = generic * L + (hi == Shape::Zero ? 0 : pi / 2);
+    } else {
+        omega = generic;
+        phase = p0;
+    }
+}
+
+bool contains(std::initializer_list<BCKind> kinds, BCKind k)
+{
+    for (BCKind c : kinds)
+        if (c == k) return true;
+    return false;
+}
+
+} // namespace
+
+ManufacturedForm ManufacturedForm::separable(const ProblemSpec& spec, int degree, std::initializer_list<BCKind> free_kinds,
+                                             int modes, int variant)
 {
     const int n = spec.dimension;
-    const int k = spec.degree;
-    ManufacturedForm u(n, k);
-    const auto masks = basis_masks(n, k);
+    ManufacturedForm u(n, degree);
+    const auto masks = basis_masks(n, degree);
     for (std::size_t i = 0; i < masks.size(); ++i) {
         for (int mode = 0; mode < modes; ++mode) {
             TrigTerm t;
-            t.amplitude = mode == 0 ? 1.0 : 0.5;
+            t.amplitude = (mode == 0 ? 1.0 : 0.5) * (variant == 0 ? 1.0 : 0.7);
             for (int j = 0; j < n; ++j) {
                 const Real L = spec.mesh.lengths[j];
                 const int m = 1 + static_cast<int>((i + j) % 2) + mode;
@@ -52,25 +90,46 @@ ManufacturedForm ManufacturedForm::for_spec(const ProblemSpec& spec, int modes)
                 if (bc.is_periodic()) {
                     // One full period per mode (a period is already four quarter waves).
                     t.omega[j] = 2 * pi * (1 + mode) / L;
-                    t.phase[j] = 0.3 + 0.7 * static_cast<Real>(i) + 1.1 * j + 0.4 * mode;
+                    t.phase[j] = 0.3 + 0.7 * static_cast<Real>(i) + 1.1 * j + 0.4 * mode + 0.5 * variant;
                     continue;
                 }
-                BCKind lo = bc.low, hi = bc.high;
-                if (has_axis(masks[i], j)) lo = hodge_dual(lo), hi = hodge_dual(hi);
                 // Essential: the factor vanishes at the face (sine-type);
-                // natural: its derivative vanishes (cosine-type).
-                const bool dlo = lo == BCKind::Essential, dhi = hi == BCKind::Essential;
-                if (dlo == dhi) {
-                    t.omega[j] = m * pi / L;
-                    t.phase[j] = dlo ? 0 : pi / 2;
-                } else {
-                    t.omega[j] = (m - 0.5) * pi / L;
-                    t.phase[j] = dlo ? 0 : pi / 2;
-                }
+                // natural: its derivative vanishes (cosine-type). A face that
+                // is essential for u is natural for the coefficient of dx^A
+                // when the axis is in A, and the other way round.
+                auto shape = [&](BCKind kind) {
+                    if (contains(free_kinds, kind)) return Shape::Free;
+                    if (has_axis(masks[i], j)) kind = hodge_dual(kind);
+                    return kind == BCKind::Essential ? Shape::Zero : Shape::Flat;
+                };
+                factor(shape(bc.low), shape(bc.high), m, L, variant, j, t.omega[j], t.phase[j]);
             }
             u.add(static_cast<int>(i), t);
         }
     }
+    return u;
+}
+
+ManufacturedForm ManufacturedForm::for_spec(const ProblemSpec& spec, int modes)
+{
+    return separable(spec, spec.degree, {}, modes, 0);
+}
+
+ManufacturedForm ManufacturedForm::exact_solution(const ProblemSpec& spec, const BCPlan& plan)
+{
+    const int n = spec.dimension;
+    const int k = spec.degree;
+    ManufacturedForm u = for_spec(spec);
+    if (spec.boundary_data == BoundaryData::Homogeneous) return u;
+    bool essential = false, natural = false;
+    for (const auto& b : spec.boundary)
+        for (BCKind kind : {b.low, b.high}) {
+            essential = essential || kind == BCKind::Essential;
+            natural = natural || kind == BCKind::Natural;
+        }
+    if (essential && k < n) u = u.combine(1, separable(spec, k + 1, {BCKind::Essential}, 1, 1).codifferential(), 1);
+    if (natural && k >= 1) u = u.combine(1, separable(spec, k - 1, {BCKind::Natural}, 1, 2).d(), 1);
+    if (natural && k == 0 && !plan.hodge_dual) u = u.combine(1, separable(spec, 0, {BCKind::Natural}, 1, 3), 1);
     return u;
 }
 

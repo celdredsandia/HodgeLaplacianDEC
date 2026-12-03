@@ -6,7 +6,11 @@
 //   -hodge_describe   print the problem and how its boundary conditions are imposed (default)
 //   -hodge_bc_table   print the boundary-condition mapping table (Markdown) and exit
 //   -hodge_solve      solve the source problem on every refinement level and print errors and rates
+//   -hodge_csv FILE   with -hodge_solve, also write one CSV row per level to FILE
 #include <exception>
+#include <fstream>
+#include <stdexcept>
+#include <string>
 
 #include <petscsys.h>
 
@@ -30,18 +34,33 @@ int run()
     if (!solve) return 0;
 
     std::vector<hodge::SourceResult> results;
-    PetscCall(PetscPrintf(PETSC_COMM_WORLD, "%6s %12s %10s %14s %14s %6s\n", "level", "h", "dofs", "err_max",
-                          "err_l2", "its"));
+    PetscCall(PetscPrintf(PETSC_COMM_WORLD, "%6s %12s %10s %4s %12s %12s %12s %12s %6s\n", "level", "h", "dofs", "harm",
+                          "err_max", "err_l2", "err_l2_d", "err_l2_delta", "its"));
     for (int level = 0; level < spec.levels; ++level) {
         results.push_back(hodge::solve_source(spec, level, PETSC_COMM_WORLD));
         const auto& r = results.back();
-        PetscCall(PetscPrintf(PETSC_COMM_WORLD, "%6d %12.4e %10" PetscInt_FMT " %14.6e %14.6e %6" PetscInt_FMT "%s\n",
-                              r.level, (double)r.h, r.dofs, (double)r.error_max, (double)r.error_l2, r.iterations,
+        PetscCall(PetscPrintf(PETSC_COMM_WORLD,
+                              "%6d %12.4e %10" PetscInt_FMT " %4d %12.4e %12.4e %12.4e %12.4e %6" PetscInt_FMT "%s\n",
+                              r.level, (double)r.h, r.dofs, r.harmonic, (double)r.error_max, (double)r.error_l2,
+                              (double)r.error_l2_d, (double)r.error_l2_delta, r.iterations,
                               r.reason > 0 ? "" : "  (not converged)"));
     }
     const auto rates = hodge::observed_rates(results);
+    const auto rates_l2 = hodge::observed_rates(results, &hodge::SourceResult::error_l2);
     for (std::size_t j = 0; j < rates.size(); ++j)
-        PetscCall(PetscPrintf(PETSC_COMM_WORLD, "rate %zu->%zu: %.3f\n", j, j + 1, (double)rates[j]));
+        PetscCall(PetscPrintf(PETSC_COMM_WORLD, "rate %zu->%zu: max %.3f  l2 %.3f\n", j, j + 1, (double)rates[j],
+                              (double)rates_l2[j]));
+
+    char csv[PETSC_MAX_PATH_LEN] = "";
+    PetscBool has_csv = PETSC_FALSE;
+    PetscCall(PetscOptionsGetString(nullptr, nullptr, "-hodge_csv", csv, sizeof csv, &has_csv));
+    PetscMPIInt rank;
+    PetscCallMPI(MPI_Comm_rank(PETSC_COMM_WORLD, &rank));
+    if (has_csv && rank == 0) {
+        std::ofstream out(csv);
+        if (!out) throw std::runtime_error(std::string("cannot write ") + csv);
+        hodge::write_csv(out, spec, results);
+    }
     return 0;
 }
 

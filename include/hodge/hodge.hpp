@@ -4,7 +4,9 @@
  */
 #pragma once
 
+#include "hodge/assembly.hpp"
 #include "hodge/bc_translator.hpp"
+#include "hodge/discrete_problem.hpp"
 #include "hodge/form_basis.hpp"
 #include "hodge/manufactured.hpp"
 #include "hodge/mesh_factory.hpp"

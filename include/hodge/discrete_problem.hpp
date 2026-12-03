@@ -1,0 +1,125 @@
+/**
+ * @file discrete_problem.hpp
+ * @brief The discrete source problem: spaces, boundary data, harmonic forms.
+ *
+ * DiscreteProblem collects what both formulations need at one refinement
+ * level: the solved space with its essential conditions (and their values),
+ * the de Rham projection of the source and of the exact solution, the affine
+ * parts that boundary data adds to \f$\delta u\f$, \f$du\f$ and
+ * \f$\Delta u\f$, and a basis of the discrete harmonic forms.
+ *
+ * Boundary data reaches the discrete problem in three ways, one per
+ * mechanism of the BCPlan:
+ *
+ * - **Essential dofs:** the conditions carry the exact solution as their
+ *   value, so declib::apply_essential() writes the data into the solution.
+ * - **Dual boundary cells:** a dual-hosted form's tangential trace sits on
+ *   its extended dual boundary cells. A lift (zero owned values, data on the
+ *   boundary cells) gives the affine part \f$d\,\mathrm{lift}\f$ of
+ *   \f$du\f$.
+ * - **Implicit natural:** for a primal-hosted form, \f$\delta = \pm\star d
+ *   \star\f$ reads the boundary cells of \f$\star u\f$ and \f$\star du\f$.
+ *   Lifts of \f$\mathrm{tr}\star u\f$ and \f$\mathrm{tr}\star du\f$ on those
+ *   spaces give the affine parts of \f$\delta u\f$ and of \f$\delta(du)\f$.
+ *
+ * With \f$\sigma = \delta u + a_\sigma\f$ and \f$du + a_{du}\f$, the discrete
+ * equation is
+ * \f$\Delta u = d P (\delta u + a_\sigma) + \delta(du + a_{du}) + a_{\delta}\f$,
+ * so the right-hand side is \f$f - a_\Delta\f$ with
+ * \f$a_\Delta = d P a_\sigma + \delta a_{du} + a_\delta\f$.
+ */
+#pragma once
+
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include <mpi.h>
+#include <petscvec.h>
+
+#include <declib/forms/form.hpp>
+#include <declib/forms/form_space.hpp>
+#include <declib/manifold/discrete_manifold.hpp>
+
+#include "hodge/bc_translator.hpp"
+#include "hodge/manufactured.hpp"
+#include "hodge/mesh_factory.hpp"
+#include "hodge/problem_spec.hpp"
+
+namespace hodge {
+
+/**
+ * @brief The diagonal of the \f$L^2\f$ inner product on @p space as a vector.
+ *
+ * \f$(\alpha, \beta) = \sum_i w_i \alpha_i \beta_i\f$ with
+ * \f$w_i = s_i M_{ii}\f$, the pairing signs times the diagonal Hodge star.
+ * All entries are positive. The caller owns the result.
+ */
+[[nodiscard]] Vec inner_product_weights(const declib::FormSpace& space);
+
+/// @brief \f$\sum_i w_i a_i b_i\f$ for forms of a space with weights @p w.
+[[nodiscard]] Real weighted_dot(Vec w, const declib::Form& a, const declib::Form& b);
+
+/**
+ * @brief The degrees \f$k\f$ with harmonic forms and their bases, for a box with per-axis conditions.
+ *
+ * On a box each axis contributes a factor to the Poincaré polynomial:
+ * periodic \f$1 + t\f$, natural on both faces \f$1\f$, essential on both
+ * faces \f$t\f$, mixed \f$0\f$. The harmonic \f$k\f$-forms are the constant
+ * forms \f$dx^A\f$ with \f$|A| = k\f$ whose axes include every
+ * essential-essential axis and no natural-natural axis (and no mixed axis
+ * exists).
+ *
+ * @param boundary Per-axis conditions on the form.
+ * @param k Degree.
+ * @return Bit masks \f$A\f$ of the harmonic basis forms.
+ */
+[[nodiscard]] std::vector<unsigned> harmonic_masks(const std::vector<AxisBC>& boundary, int k);
+
+/// @brief Everything both formulations need at one level.
+struct DiscreteProblem {
+    ProblemSpec spec;                               ///< The problem.
+    int level = 0;                                  ///< Refinement level.
+    Real h = 0;                                     ///< Mesh size.
+    BCPlan plan;                                    ///< How the conditions are imposed.
+    std::shared_ptr<const declib::DiscreteManifold> manifold; ///< The mesh.
+    ManufacturedForm exact;                         ///< Exact solved form (\f$u\f$, or \f$\star u\f$ under the Hodge dual).
+    std::vector<AxisBC> solve_boundary;             ///< Per-axis conditions on the solved form.
+    declib::SpacePtr V;                             ///< Solved space, with essential conditions carrying the exact values.
+    declib::SpacePtr V0;                            ///< Solved space without conditions.
+    declib::SpacePtr V_low;                         ///< Degree \f$k-1\f$, same orientation (null for \f$k = 0\f$).
+    declib::SpacePtr V_high;                        ///< Degree \f$k+1\f$, same orientation (null for \f$k = n\f$).
+    Vec w = nullptr;                                ///< inner_product_weights() of V.
+    Vec w_low = nullptr;                            ///< inner_product_weights() of V_low.
+    Vec w_high = nullptr;                           ///< inner_product_weights() of V_high.
+    Vec p_low = nullptr;                            ///< On V_low: 0 on dofs in essential regions, 1 elsewhere.
+    std::optional<declib::Form> source;             ///< De Rham projection of \f$f = \Delta u\f$.
+    std::optional<declib::Form> solution;           ///< De Rham projection of the exact solved form.
+    std::optional<declib::Form> a_sigma;            ///< Affine part of \f$\delta u\f$ (natural data on primal-hosted forms).
+    std::optional<declib::Form> a_du;               ///< Affine part of \f$du\f$ (data on dual boundary cells).
+    std::optional<declib::Form> a_delta;            ///< Affine part of \f$\delta(du)\f$ (natural data on primal-hosted forms).
+    std::optional<declib::Form> a_laplacian;        ///< \f$a_\Delta = d P a_\sigma + \delta a_{du} + a_\delta\f$, in V.
+    std::vector<declib::Form> harmonic;             ///< Discrete harmonic forms, orthonormal in the inner product.
+
+    /// @brief Build the problem of @p spec at @p level.
+    static std::unique_ptr<DiscreteProblem> build(const ProblemSpec& spec, int level, MPI_Comm comm);
+
+    DiscreteProblem() = default;
+    DiscreteProblem(const DiscreteProblem&) = delete;
+    DiscreteProblem& operator=(const DiscreteProblem&) = delete;
+    ~DiscreteProblem();
+
+    /// @brief True if some face carries essential dofs.
+    [[nodiscard]] bool has_essential_dofs() const;
+
+    /// @brief Remove the harmonic part of @p x and put in that of the exact solution.
+    void fix_harmonic_part(declib::Form& x) const;
+
+    /// @brief \f$P(\delta x + a_\sigma)\f$, the discrete \f$\delta u\f$ of a solution @p x (needs \f$k \ge 1\f$).
+    [[nodiscard]] declib::Form codifferential_of(const declib::Form& x) const;
+
+    /// @brief \f$dx + a_{du}\f$, the discrete \f$du\f$ of a solution @p x (needs \f$k < n\f$).
+    [[nodiscard]] declib::Form derivative_of(const declib::Form& x) const;
+};
+
+} // namespace hodge
