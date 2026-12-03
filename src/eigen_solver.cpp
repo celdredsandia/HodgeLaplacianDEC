@@ -244,61 +244,6 @@ struct MixedInverse {
     }
 };
 
-#if defined(PETSC_HAVE_MUMPS)
-// Number of eigenvalues of the pencil (A, B) below sigma, by Sylvester's law
-// of inertia: the negative pivots of an LDL^T factorization of A - sigma B,
-// less those that do not come from finite eigenvalues. Those are the
-// negative eigenvalues of the pencil's limit at -infinity, A + tB with t
-// large: one per row where B vanishes (the -W_{k-1} block of the mixed
-// matrix), none for the primal problem.
-PetscInt eigenvalues_below(Mat A, Mat B, Real sigma)
-{
-    Mat C;
-    check(MatDuplicate(A, MAT_COPY_VALUES, &C));
-    check(MatAXPY(C, -sigma, B, DIFFERENT_NONZERO_PATTERN));
-    IS rperm, cperm;
-    check(MatGetOrdering(C, MATORDERINGNATURAL, &rperm, &cperm));
-    PetscInt neg = -1, zero, pos;
-    // Threshold pivoting (A - sigma B is indefinite, not quasi-definite);
-    // grow MUMPS's workspace until the delayed pivots fit.
-    for (PetscInt extra = 100; neg < 0; extra *= 4) {
-        Mat F;
-        check(MatGetFactor(C, MATSOLVERMUMPS, MAT_FACTOR_CHOLESKY, &F));
-        check(MatMumpsSetIcntl(F, 13, 1)); // inertia of the whole matrix in parallel
-        check(MatMumpsSetIcntl(F, 24, 1)); // null pivot detection, which MatGetInertia() requires
-        check(MatMumpsSetIcntl(F, 14, extra));
-        MatFactorInfo info;
-        check(MatFactorInfoInitialize(&info));
-        check(MatCholeskyFactorSymbolic(F, C, rperm, &info));
-        check(MatCholeskyFactorNumeric(F, C, &info));
-        MatFactorError err;
-        check(MatFactorGetError(F, &err));
-        if (err == MAT_FACTOR_NOERROR) check(MatGetInertia(F, &neg, &zero, &pos));
-        else if (extra > 10000) throw std::runtime_error("eigenvalues_below: factorization of A - sigma B failed");
-        check(MatDestroy(&F));
-    }
-    check(ISDestroy(&rperm));
-    check(ISDestroy(&cperm));
-    check(MatDestroy(&C));
-    // Rows where B vanishes.
-    Vec d;
-    check(MatCreateVecs(B, &d, nullptr));
-    check(MatGetDiagonal(B, d));
-    PetscInt rstart, rend, singular = 0;
-    check(VecGetOwnershipRange(d, &rstart, &rend));
-    const PetscScalar* v;
-    check(VecGetArrayRead(d, &v));
-    for (PetscInt i = 0; i < rend - rstart; ++i)
-        if (PetscRealPart(v[i]) == 0) ++singular;
-    check(VecRestoreArrayRead(d, &v));
-    check(VecDestroy(&d));
-    MPI_Comm comm;
-    check(PetscObjectGetComm(reinterpret_cast<PetscObject>(A), &comm));
-    check(MPIU_Allreduce(MPI_IN_PLACE, &singular, 1, MPIU_INT, MPI_SUM, comm));
-    return neg - singular;
-}
-#endif
-
 } // namespace
 
 EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, const char* prefix,
@@ -326,6 +271,8 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
     const std::string pre = prefix;
     default_option(pre, "st_type", "sinvert");
     default_option(pre, "st_ksp_type", "preonly");
+    // A failed factorization must stop the solve, not feed it garbage.
+    default_option(pre, "st_ksp_error_if_not_converged", "true");
 #if defined(PETSC_HAVE_MUMPS)
     // A + B is symmetric quasi-definite: [-W, C; C^T, M] with W and M positive
     // definite (M = W_k for primal, W_k + D^T W_{k+1} D for mixed), so an
@@ -338,6 +285,9 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
     default_option(pre, "st_pc_type", "cholesky");
     default_option(pre, "st_pc_factor_mat_solver_type", "mumps");
     default_option(pre, "st_mat_mumps_cntl_1", "1e-6");
+    // In parallel the few delayed pivots left still overflow MUMPS's default
+    // workspace estimate (+20%) on fine 2D grids.
+    default_option(pre, "st_mat_mumps_icntl_14", "200");
 #else
     default_option(pre, "st_pc_type", "lu");
 #endif
@@ -352,9 +302,9 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
     std::vector<std::pair<Real, PetscInt>> pairs;
     // Krylov-Schur can miss copies of an exactly repeated eigenvalue (the
     // spectra of boxes have many): its Krylov space only picks them up through
-    // rounding errors. Oversampling finds them most of the time; an inertia
-    // count, where available, checks that none below the wanted ones are
-    // missing, and if some are, the solve is repeated with more pairs.
+    // rounding errors. Oversampling finds them most of the time; a deflated
+    // second solve checks that none below the wanted ones are missing, and
+    // if some are, the solve is repeated with more pairs.
     // The mixed problem is shift-inverted by hand on its u-dofs (MixedInverse):
     // its inner solver takes the ST options, prefix <prefix>st_.
     std::unique_ptr<MixedInverse> inv;
@@ -363,32 +313,50 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
         inv = std::make_unique<MixedInverse>(op.A, op.B, (pre + "st_").c_str());
         check(MatGetSize(inv->S, &nmax, nullptr));
     }
-    PetscInt nev = std::min<PetscInt>(2 * nwant + 4, nmax);
-    for (int attempt = 0;; ++attempt) {
-        check(EPSDestroy(&eps));
-        check(EPSCreate(comm, &eps));
-        check(EPSSetOptionsPrefix(eps, prefix));
+    // An eigensolver for nev pairs, and the eigenvalue of the pencil for one
+    // of its eigenvalues (NaN if it stands for no finite one).
+    auto make_eps = [&](PetscInt nev) {
+        EPS e;
+        check(EPSCreate(comm, &e));
+        check(EPSSetOptionsPrefix(e, prefix));
         if (inv) {
-            check(EPSSetOperators(eps, inv->S, nullptr));
-            check(EPSSetProblemType(eps, EPS_HEP));
+            check(EPSSetOperators(e, inv->S, nullptr));
+            check(EPSSetProblemType(e, EPS_HEP));
         } else {
-            check(EPSSetOperators(eps, op.A, op.B));
-            check(EPSSetProblemType(eps, EPS_GHEP));
-            check(EPSSetWhichEigenpairs(eps, EPS_TARGET_MAGNITUDE));
-            check(EPSSetTarget(eps, -1.0));
+            check(EPSSetOperators(e, op.A, op.B));
+            check(EPSSetProblemType(e, EPS_GHEP));
+            check(EPSSetWhichEigenpairs(e, EPS_TARGET_MAGNITUDE));
+            check(EPSSetTarget(e, -1.0));
         }
-        check(EPSSetDimensions(eps, nev, PETSC_DETERMINE, PETSC_DETERMINE));
-        check(EPSSetTolerances(eps, 1e-11, 1000));
-        check(EPSSetFromOptions(eps));
+        check(EPSSetDimensions(e, nev, PETSC_DETERMINE, PETSC_DETERMINE));
+        check(EPSSetTolerances(e, 1e-11, 1000));
+        check(EPSSetFromOptions(e));
         if (inv) {
             // The operator is already inverted: no spectral transformation,
             // and the wanted eigenvalues are the largest.
             ST st;
-            check(EPSGetST(eps, &st));
+            check(EPSGetST(e, &st));
             check(STSetType(st, STSHIFT));
             check(STSetShift(st, 0));
-            check(EPSSetWhichEigenpairs(eps, EPS_LARGEST_REAL));
+            check(EPSSetWhichEigenpairs(e, EPS_LARGEST_REAL));
         }
+        return e;
+    };
+    // Values far outside the finite spectrum would be spurious; none have
+    // been seen since the mixed problem is solved on its u-dofs, but guard.
+    auto eigenvalue = [&](EPS e, PetscInt i) {
+        PetscScalar re, im;
+        check(EPSGetEigenvalue(e, i, &re, &im));
+        const Real nan = std::numeric_limits<Real>::quiet_NaN();
+        if (inv && PetscRealPart(re) <= 0) return nan;
+        const Real l = inv ? 1 / PetscRealPart(re) - 1 : PetscRealPart(re);
+        return l < -1e-6 * bound || l > 10 * bound ? nan : l;
+    };
+
+    PetscInt nev = std::min<PetscInt>(2 * nwant + 4, nmax);
+    for (int attempt = 0;; ++attempt) {
+        check(EPSDestroy(&eps));
+        eps = make_eps(nev);
         check(EPSSolve(eps));
         PetscInt nconv, its;
         check(EPSGetConverged(eps, &nconv));
@@ -396,40 +364,57 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
         r.converged = static_cast<int>(nconv);
         r.iterations += its;
 
-        // Eigenpairs in increasing order. Values far outside the finite
-        // spectrum would be spurious; none have been seen since the mixed
-        // problem is solved on its u-dofs, but keep the guard.
+        // Eigenpairs in increasing order.
         pairs.clear();
         for (PetscInt i = 0; i < nconv; ++i) {
-            PetscScalar re, im;
-            check(EPSGetEigenvalue(eps, i, &re, &im));
-            if (inv && PetscRealPart(re) <= 0) continue;
-            const Real l = inv ? 1 / PetscRealPart(re) - 1 : PetscRealPart(re);
-            if (l < -1e-6 * bound || l > 10 * bound) continue;
-            pairs.emplace_back(l, i);
+            const Real l = eigenvalue(eps, i);
+            if (!std::isnan(l)) pairs.emplace_back(l, i);
         }
         std::sort(pairs.begin(), pairs.end());
         const bool last_try = attempt == 3 || nev == nmax;
-#if defined(PETSC_HAVE_MUMPS)
-        if (pairs.size() >= static_cast<std::size_t>(nwant)) {
-            // A cutoff in the first gap above the wanted eigenvalues.
-            const Real top = pairs[static_cast<std::size_t>(nwant) - 1].first;
-            Real next = top + std::max<Real>(1, top) * 1e-3;
-            for (const auto& p : pairs)
-                if (p.first > top + 1e-8 * std::max<Real>(1, top)) {
-                    next = p.first;
-                    break;
-                }
-            const Real cutoff = (top + next) / 2;
-            const auto found_below = static_cast<PetscInt>(std::count_if(
-                pairs.begin(), pairs.end(), [cutoff](const auto& p) { return p.first < cutoff; }));
-            if (last_try || eigenvalues_below(op.A, op.B, cutoff) <= found_below) break;
-        } else if (last_try) {
-            break;
+        if (last_try) break;
+        if (pairs.size() < static_cast<std::size_t>(nwant)) {
+            nev = std::min<PetscInt>(2 * nev, nmax);
+            continue;
         }
-#else
-        if (last_try || pairs.size() >= static_cast<std::size_t>(nwant)) break;
-#endif
+
+        // Check for missed copies: deflate everything found below a cutoff in
+        // the first gap above the wanted eigenvalues, and solve again from a
+        // fresh start. A missed copy is then the lowest remaining eigenvalue,
+        // which Krylov-Schur does not miss.
+        const Real top = pairs[static_cast<std::size_t>(nwant) - 1].first;
+        Real next = top + std::max<Real>(1, top) * 1e-3;
+        for (const auto& p : pairs)
+            if (p.first > top + 1e-8 * std::max<Real>(1, top)) {
+                next = p.first;
+                break;
+            }
+        const Real cutoff = (top + next) / 2;
+        std::vector<Vec> below;
+        for (const auto& p : pairs) {
+            if (p.first >= cutoff) break;
+            Vec v;
+            check(MatCreateVecs(inv ? inv->S : op.A, &v, nullptr));
+            check(EPSGetEigenvector(eps, p.second, v, nullptr));
+            below.push_back(v);
+        }
+        bool missed = false;
+        if (static_cast<PetscInt>(below.size()) < nmax) {
+            EPS check_eps = make_eps(std::min<PetscInt>(4, nmax - static_cast<PetscInt>(below.size())));
+            check(EPSSetDeflationSpace(check_eps, static_cast<PetscInt>(below.size()), below.data()));
+            check(EPSSolve(check_eps));
+            PetscInt n2;
+            check(EPSGetConverged(check_eps, &n2));
+            check(EPSGetIterationNumber(check_eps, &its));
+            r.iterations += its;
+            for (PetscInt i = 0; i < n2; ++i) {
+                const Real l = eigenvalue(check_eps, i);
+                if (!std::isnan(l) && l < cutoff) missed = true;
+            }
+            check(EPSDestroy(&check_eps));
+        }
+        for (auto& v : below) check(VecDestroy(&v));
+        if (!missed) break;
         nev = std::min<PetscInt>(2 * nev, nmax);
     }
 

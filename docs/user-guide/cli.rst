@@ -127,12 +127,13 @@ shift-inverted by hand, so ``-hodge_eigen_st_type`` applies to primal only):
 
    -hodge_eigen_st_type sinvert -hodge_eigen_st_ksp_type preonly
    -hodge_eigen_st_pc_type cholesky -hodge_eigen_st_pc_factor_mat_solver_type mumps
-   -hodge_eigen_st_mat_mumps_cntl_1 1e-6 -hodge_eigen_eps_tol 1e-11
+   -hodge_eigen_st_mat_mumps_cntl_1 1e-6 -hodge_eigen_st_mat_mumps_icntl_14 200
+   -hodge_eigen_st_ksp_error_if_not_converged -hodge_eigen_eps_tol 1e-11
 
-With MUMPS, a Sylvester inertia count checks that no eigenvalue below the
-wanted ones was missed, and repeats the solve with more pairs if one was
-(see :doc:`../theory/discrete`). Without MUMPS the factorization is PETSc's
-LU and there is no such check. Any SLEPc option can be
+A second solve, with the eigenvectors found so far deflated, checks that no
+eigenvalue below the wanted ones was missed, and the solve is repeated with
+more pairs if one was (see :doc:`../theory/discrete`). Without MUMPS the
+factorization is PETSc's LU. Any SLEPc option can be
 given, for example ``-hodge_eigen_eps_view`` or ``-hodge_eigen_eps_monitor_conv``.
 HodgeLaplacianDEC needs SLEPc for eigenproblems; without it,
 ``-hodge_problem eigen -hodge_solve`` reports that it is unsupported.

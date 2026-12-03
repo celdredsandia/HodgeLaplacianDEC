@@ -27,10 +27,9 @@
  * `-hodge_eigen_eps_tol 1e-12` or `-hodge_eigen_st_pc_factor_mat_solver_type superlu_dist`.
  *
  * Krylov-Schur can miss copies of repeated eigenvalues, so it is asked for
- * about twice as many pairs as wanted; with MUMPS, a Sylvester inertia count
- * of \f$A - cB\f$ for a cutoff \f$c\f$ above the wanted eigenvalues checks
- * that none were missed, and the solve is repeated with more pairs if any
- * were.
+ * about twice as many pairs as wanted; a second solve, with the eigenvectors
+ * found below a cutoff above the wanted eigenvalues deflated, checks that
+ * none were missed, and the solve is repeated with more pairs if any were.
  *
  * The computed eigenpairs are checked against exact_modes(): eigenvalue
  * errors, and for each exact eigenspace the angles between it (de Rham

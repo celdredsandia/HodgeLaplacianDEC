@@ -322,13 +322,14 @@ miss copies of one: its Krylov space picks up the copies beyond the first
 only through rounding errors. The solver asks for :math:`2m + 4` pairs,
 where :math:`m` is the number wanted (rounded up to whole eigenspaces), and
 keeps the lowest :math:`m`. That finds every copy most of the time, but not
-always (one of twelve copies was missed on a :math:`12^3` torus). So, with
-MUMPS, it then counts the eigenvalues below a cutoff :math:`c` in the gap
-above the wanted ones by Sylvester's law of inertia: the number of negative
-pivots of an :math:`LDL^T` factorization of :math:`A - cB`, less one per row
-where :math:`B` vanishes (the :math:`\sigma`-rows of the mixed problem). If
-the count exceeds the number found, the solve is repeated with twice as
-many pairs.
+always (one of twelve copies was missed on a :math:`12^3` torus). So it then
+solves again from a fresh start with every eigenvector found below a cutoff
+:math:`c`, in the gap above the wanted eigenvalues, deflated. A missed copy
+is then the lowest remaining eigenvalue, which Krylov-Schur finds; if one
+below :math:`c` turns up, the first solve is repeated with twice as many
+pairs. (A Sylvester inertia count of :math:`A - cB` would be the textbook
+check, but MUMPS's :math:`LDL^T` of that indefinite matrix ran out of
+workspace in parallel however much it was given.)
 
 Exact spectra
    On a box the eigenforms separate: each component
