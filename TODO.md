@@ -263,8 +263,13 @@ Done in PR "Step 2: source solver" (branch `claude/step2-source-solver`).
 - [x] **Errors:** relative max norm and W-weighted L2 of u, L2 of du and δu,
       against the de Rham projection. The reconstructed-field error moves to
       step 4 (shared with plotting).
-- [x] **Convergence study:** `convergence_study`, `observed_rates`,
-      `-hodge_csv` (one row per level).
+- [x] **Convergence study:** `convergence_study`, `observed_rates`.
+- [x] **Results files** (Chris, 2026-12-03: use DecLib's `CheckpointFile`,
+      not CSV): one HDF5 file per run with the problem description, the
+      mesh and fields of every level (cochains, plus cell-centre proxies for
+      0 < k < n), and the convergence data; `-hodge_output FILE.h5` also
+      writes `FILE.xmf` for ParaView. Layout in `include/hodge/output.hpp`
+      and `docs/user-guide/results.rst`.
 - [x] **Cross-checks:** primal = mixed (and composed, matrix-free) to solver
       tolerance; both mappings agree; twisted k = ⋆ straight n−k exactly
       (operators, data and harmonic forms; solutions to solver tolerance).
@@ -339,7 +344,7 @@ Done in PR "Step 2: source solver" (branch `claude/step2-source-solver`).
   eigen: {count: 20, target: 0.0}
   refinement: {levels: 5, factor: 2}
   solver_options: {ksp_type: minres, pc_type: fieldsplit}   # passed as PETSc options
-  output: {fields: true, format: auto, convergence_csv: true}
+  output: {file: results.h5, fields: true}   # HDF5 results file (CheckpointFile) + XDMF
   ```
 
 - [ ] `schema/hodge-run.schema.json` (JSON Schema 2020-12) as the single source
@@ -368,22 +373,24 @@ Done in PR "Step 2: source solver" (branch `claude/step2-source-solver`).
       options file, the log, outputs, timings, and DecLib/HodgeLaplacianDEC git
       hashes; skips runs whose results are up to date (resume). Slurm/batch
       submission later.
-- [ ] `hodge-flow collect RESULTS_DIR`: merges per-run CSVs into one table,
-      computes observed rates, and calls the plotting.
+- [ ] `hodge-flow collect RESULTS_DIR`: reads the `/hodge` attributes and
+      `/hodge/convergence` of each run's results file (h5py), merges them into
+      one table, computes observed rates, and calls the plotting.
 - [ ] pytest for generation, validation, options-file translation and collect.
 - [ ] Ship sweep specs that reproduce the step 2 and 3 convergence studies.
 
 ### 4.3 Output from the C++ side
 
-- [ ] Convergence tables and spectra as CSV.
-- [ ] Fields for 1D/2D as `.npy` arrays plus a JSON metadata file (form type,
-      mapping, grid, component order, coordinates), written without extra
-      dependencies.
-- [ ] Fields for 3D as VTK rectilinear grids (`.vtr`), e.g. through
-      `DMStagVecSplitToDMDA` and PETSc's VTK viewer, or a small writer.
-- [ ] Reconstruction of cochains to point values for plotting (vector proxies
-      at cell centres or vertices), shared with the reconstructed-field error
-      in steps 2 and 3.
+All output goes through DecLib's `CheckpointFile` (HDF5) and
+`write_xdmf` (Chris, 2026-12-03).
+
+- [x] Source problem: results file with meshes, fields, proxies and the
+      convergence data (step 2, `output.hpp`).
+- [ ] Eigenproblem: spectra (computed and exact eigenvalues per level) under
+      `/hodge/spectrum` and eigenforms as forms (or a series indexed by mode).
+- [x] Reconstruction of cochains to point values for plotting: DecLib's
+      `ProxyReconstruction` (cell-centre proxies are saved for 0 < k < n).
+- [ ] The reconstructed-field error, from the same proxies.
 
 ### 4.4 Plotting (Python)
 

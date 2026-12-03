@@ -7,8 +7,11 @@ Requirements
 - A C++20 compiler, CMake 3.24 or later, MPI.
 - PETSc 3.22 or later with Kokkos and real scalars (as DecLib requires), with
   SLEPc for eigenproblems. DecLib's ``petsc-cache`` release (built by its
-  ``petsc-cache`` workflow) includes SLEPc, MUMPS, ScaLAPACK, METIS/ParMETIS
-  and hypre; ``tools/cloud-setup.sh`` in DecLib installs it into ``/opt/petsc``.
+  ``petsc-cache`` workflow) includes SLEPc, MUMPS, ScaLAPACK, METIS/ParMETIS,
+  hypre and HDF5; ``tools/cloud-setup.sh`` in DecLib installs it into
+  ``/opt/petsc``. Results files (``-hodge_output``) need PETSc with HDF5, so
+  that DecLib builds its ``CheckpointFile``; ``-DDECLIB_ENABLE_HDF5=ON``
+  makes that a configure-time requirement.
 - DecLib. CMake looks for it in this order: an exported CMake package, an
   installation under ``DECLIB_ROOT`` (library in ``lib/``, headers in
   ``include/declib/``), a source tree in ``DECLIB_SOURCE_DIR``, and finally a
@@ -36,5 +39,5 @@ Documentation
 
 .. code-block:: bash
 
-   pip install -r docs/requirements.txt
+   pip install -r docs/requirements.txt   # Doxygen must be on PATH too
    sphinx-build -W -b html docs build-docs/html

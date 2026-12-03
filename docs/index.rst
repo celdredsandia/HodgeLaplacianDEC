@@ -24,6 +24,7 @@ convergence tests, the theory document and the C++ API reference.
    :caption: User guide
 
    user-guide/cli
+   user-guide/results
 
 .. toctree::
    :maxdepth: 2

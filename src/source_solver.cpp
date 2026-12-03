@@ -1,7 +1,6 @@
 #include "hodge/source_solver.hpp"
 
 #include <cmath>
-#include <ostream>
 #include <stdexcept>
 #include <string>
 
@@ -12,6 +11,7 @@
 #include "hodge/assembly.hpp"
 #include "hodge/discrete_problem.hpp"
 #include "hodge/form_basis.hpp"
+#include "hodge/output.hpp"
 
 namespace hodge {
 
@@ -389,16 +389,24 @@ SourceResult solve_discrete(const DiscreteProblem& P, MPI_Comm comm, const char*
     return r;
 }
 
-SourceResult solve_source(const ProblemSpec& spec, int level, MPI_Comm comm, const char* prefix)
+SourceResult solve_source(const ProblemSpec& spec, int level, MPI_Comm comm, const char* prefix,
+                          declib::CheckpointFile* output)
 {
     if (spec.problem != ProblemKind::Source) throw SpecError("solve_source needs a source problem");
-    return solve_discrete(*DiscreteProblem::build(spec, level, comm), comm, prefix);
+    const auto P = DiscreteProblem::build(spec, level, comm);
+    std::optional<declib::Form> x;
+    const SourceResult r = solve_discrete(*P, comm, prefix, output ? &x : nullptr);
+    if (output) save_level(*output, *P, *x);
+    return r;
 }
 
-std::vector<SourceResult> convergence_study(const ProblemSpec& spec, MPI_Comm comm, const char* prefix)
+std::vector<SourceResult> convergence_study(const ProblemSpec& spec, MPI_Comm comm, const char* prefix,
+                                            declib::CheckpointFile* output)
 {
+    if (output) write_problem(*output, spec, plan_boundary_conditions(spec, *make_mesh_factory(spec)).hodge_dual);
     std::vector<SourceResult> out;
-    for (int l = 0; l < spec.levels; ++l) out.push_back(solve_source(spec, l, comm, prefix));
+    for (int l = 0; l < spec.levels; ++l) out.push_back(solve_source(spec, l, comm, prefix, output));
+    if (output) write_results(*output, spec, out);
     return out;
 }
 
@@ -411,33 +419,6 @@ std::vector<Real> observed_rates(const std::vector<SourceResult>& results, Real 
         rates.push_back(std::log(a.*member / b.*member) / std::log(a.h / b.h));
     }
     return rates;
-}
-
-const char* csv_header()
-{
-    return "dimension,degree,orientation,mapping,formulation,operator,matrix_free,boundary,boundary_data,level,"
-           "cells,h,dofs,harmonic,error_max,error_l2,error_l2_d,error_l2_delta,iterations,reason";
-}
-
-void write_csv(std::ostream& out, const ProblemSpec& spec, const std::vector<SourceResult>& results, bool header)
-{
-    if (header) out << csv_header() << "\n";
-    std::string bc;
-    for (std::size_t a = 0; a < spec.boundary.size(); ++a) {
-        const auto& b = spec.boundary[a];
-        bc += std::string(a ? ";" : "") + axis_name(static_cast<int>(a)) + ":" +
-              (b.is_periodic() ? std::string("periodic") : to_string(b.low) + "/" + to_string(b.high));
-    }
-    for (const auto& r : results) {
-        std::string cells;
-        for (auto c : spec.cells_at(r.level)) cells += std::string(cells.empty() ? "" : "x") + std::to_string(c);
-        out << spec.dimension << ',' << spec.degree << ',' << to_string(spec.orientation) << ','
-            << to_string(spec.mapping) << ',' << to_string(spec.formulation) << ',' << to_string(spec.primal_operator)
-            << ',' << (spec.matrix_free ? 1 : 0) << ',' << bc << ',' << to_string(spec.boundary_data) << ','
-            << r.level << ',' << cells << ',' << r.h << ',' << r.dofs << ',' << r.harmonic << ',' << r.error_max << ','
-            << r.error_l2 << ',' << r.error_l2_d << ',' << r.error_l2_delta << ',' << r.iterations << ','
-            << static_cast<int>(r.reason) << "\n";
-    }
 }
 
 } // namespace hodge

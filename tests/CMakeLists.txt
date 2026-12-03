@@ -19,6 +19,7 @@ add_executable(hodge_tests
   test_bc_plan.cpp
   test_bc_solve.cpp
   test_source.cpp
+  test_output.cpp
 )
 target_link_libraries(hodge_tests PRIVATE Hodge::hodge GTest::gtest)
 
@@ -35,6 +36,12 @@ add_test(NAME cli_describe COMMAND hodge-cli -hodge_dim 2 -hodge_k 1 -hodge_bc_x
 add_test(NAME cli_bc_table COMMAND hodge-cli -hodge_bc_table)
 add_test(NAME cli_solve COMMAND hodge-cli -hodge_dim 2 -hodge_k 1 -hodge_orientation twisted
                                 -hodge_bc_x_low essential -hodge_bc_x_high natural -hodge_cells 8 -hodge_levels 2 -hodge_solve)
+if(DECLIB_PETSC_HAS_HDF5)
+  add_test(NAME cli_output COMMAND hodge-cli -hodge_dim 2 -hodge_k 1 -hodge_bc_x essential -hodge_bc_y natural
+                                  -hodge_bc_data inhomogeneous -hodge_cells 8 -hodge_levels 2 -hodge_solve
+                                  -hodge_output cli_output.h5)
+  set_tests_properties(cli_output PROPERTIES PASS_REGULAR_EXPRESSION "wrote cli_output.h5 and cli_output.xmf")
+endif()
 add_test(NAME docs_bc_table_in_sync
          COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hodge-cli> -DREF=${PROJECT_SOURCE_DIR}/docs/theory/bc-table.md
                  -P ${PROJECT_SOURCE_DIR}/cmake/check_bc_table.cmake)

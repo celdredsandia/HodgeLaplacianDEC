@@ -11,7 +11,7 @@ observed convergence rates.
    hodge-cli -hodge_dim 2 -hodge_k 1 -hodge_orientation twisted \
              -hodge_bc_x_low essential -hodge_bc_x_high natural -hodge_bc_y essential \
              -hodge_bc_data inhomogeneous -hodge_formulation mixed \
-             -hodge_cells 8 -hodge_levels 4 -hodge_solve -hodge_csv run.csv
+             -hodge_cells 8 -hodge_levels 4 -hodge_solve -hodge_output run.h5
 
 Problem options
 ---------------
@@ -70,9 +70,11 @@ Actions
    between levels. Errors are taken against the de Rham projection of the
    exact solution, after the harmonic part of the computed solution is set to
    that of the exact one.
-``-hodge_csv FILE``
-   With ``-hodge_solve``, also write the results to ``FILE`` as CSV, one row
-   per level with the problem description in the leading columns.
+``-hodge_output FILE.h5``
+   With ``-hodge_solve``, also write a results file: the problem
+   description, the mesh and fields of every level and the convergence data,
+   in one HDF5 file (see :doc:`results`), plus ``FILE.xmf`` for ParaView and
+   VisIt.
 
 Linear solvers
 --------------

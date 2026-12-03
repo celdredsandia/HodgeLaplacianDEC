@@ -23,7 +23,6 @@
  */
 #pragma once
 
-#include <iosfwd>
 #include <optional>
 #include <vector>
 
@@ -31,6 +30,7 @@
 #include <petscksp.h>
 
 #include <declib/forms/form.hpp>
+#include <declib/io/checkpoint.hpp>
 
 #include "hodge/problem_spec.hpp"
 
@@ -66,10 +66,12 @@ struct SourceResult {
  * @param comm Communicator of the mesh and solvers.
  * @param prefix Options prefix of the primal `KSP`; the mixed one uses
  *        @p prefix followed by `mixed_`.
+ * @param output If given, the mesh and fields of this level are saved to it
+ *        (save_level() in output.hpp).
  * @throws SpecError for eigen problems.
  */
 [[nodiscard]] SourceResult solve_source(const ProblemSpec& spec, int level, MPI_Comm comm,
-                                        const char* prefix = "hodge_");
+                                        const char* prefix = "hodge_", declib::CheckpointFile* output = nullptr);
 
 /**
  * @brief Solve a problem that is already built, with its own source and data.
@@ -86,18 +88,19 @@ struct SourceResult {
 [[nodiscard]] SourceResult solve_discrete(const DiscreteProblem& problem, MPI_Comm comm, const char* prefix = "hodge_",
                                           std::optional<declib::Form>* solution = nullptr);
 
-/// @brief solve_source() at levels \f$0, \dots, \f$ `spec.levels - 1`.
+/**
+ * @brief solve_source() at levels \f$0, \dots, \f$ `spec.levels - 1`.
+ *
+ * With @p output, also writes the problem description, the meshes and
+ * fields of every level and the convergence data to it, in the layout of
+ * output.hpp.
+ */
 [[nodiscard]] std::vector<SourceResult> convergence_study(const ProblemSpec& spec, MPI_Comm comm,
-                                                          const char* prefix = "hodge_");
+                                                          const char* prefix = "hodge_",
+                                                          declib::CheckpointFile* output = nullptr);
 
 /// @brief Observed rates \f$\log(e_j/e_{j+1})/\log(h_j/h_{j+1})\f$ of the error @p member (default: max norm).
 [[nodiscard]] std::vector<Real> observed_rates(const std::vector<SourceResult>& results,
                                                Real SourceResult::*member = &SourceResult::error_max);
-
-/// @brief The CSV header line written by write_csv() (no newline).
-[[nodiscard]] const char* csv_header();
-
-/// @brief Write one CSV row per result (with csv_header() first if @p header).
-void write_csv(std::ostream& out, const ProblemSpec& spec, const std::vector<SourceResult>& results, bool header = true);
 
 } // namespace hodge

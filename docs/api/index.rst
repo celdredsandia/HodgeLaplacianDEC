@@ -59,6 +59,12 @@ Assembly
 .. doxygenfile:: assembly.hpp
    :project: HodgeLaplacianDEC
 
+Results files
+-------------
+
+.. doxygenfile:: output.hpp
+   :project: HodgeLaplacianDEC
+
 Source solver
 -------------
 
