@@ -1,0 +1,40 @@
+# Use an installed GoogleTest when there is one, otherwise fetch it.
+find_package(GTest 1.11 QUIET)
+if(NOT GTest_FOUND)
+  include(FetchContent)
+  FetchContent_Declare(googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
+    URL_HASH SHA256=7b42b4d6ed48810c5362c265a17faebe90dc2373c885e5216439d37927f02926
+    DOWNLOAD_EXTRACT_TIMESTAMP ON)
+  set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+  set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+  FetchContent_MakeAvailable(googletest)
+endif()
+
+add_executable(hodge_tests
+  main.cpp
+  test_basis.cpp
+  test_spec.cpp
+  test_manufactured.cpp
+  test_bc_plan.cpp
+  test_bc_solve.cpp
+)
+target_link_libraries(hodge_tests PRIVATE Hodge::hodge GTest::gtest)
+
+# Every C++ test runs on 1, 2 and 4 ranks.
+foreach(np 1 2 4)
+  add_test(NAME hodge_tests_np${np}
+           COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${np} ${HODGE_MPIEXEC_PREFLAGS}
+                   $<TARGET_FILE:hodge_tests>)
+  set_tests_properties(hodge_tests_np${np} PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" PROCESSORS ${np})
+endforeach()
+
+# The CLI runs end to end.
+add_test(NAME cli_describe COMMAND hodge-cli -hodge_dim 2 -hodge_k 1 -hodge_bc_x_low essential -hodge_bc_x_high natural)
+add_test(NAME cli_bc_table COMMAND hodge-cli -hodge_bc_table)
+add_test(NAME cli_solve COMMAND hodge-cli -hodge_dim 2 -hodge_k 1 -hodge_orientation twisted
+                                -hodge_bc_x_low essential -hodge_bc_x_high natural -hodge_cells 8 -hodge_levels 2 -hodge_solve)
+add_test(NAME docs_bc_table_in_sync
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hodge-cli> -DREF=${PROJECT_SOURCE_DIR}/docs/theory/bc-table.md
+                 -P ${PROJECT_SOURCE_DIR}/cmake/check_bc_table.cmake)
+set_tests_properties(cli_describe cli_bc_table cli_solve docs_bc_table_in_sync PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
