@@ -23,9 +23,8 @@ jobs:
     env:
       OMP_NUM_THREADS: "1"
       OMP_PROC_BIND: "false"
-      # DecLib branch, tag or commit to build against. Temporarily the branch
-      # of DecLib PR #15 (relative Hodge Laplacian); back to main once it merges.
-      HODGE_DECLIB_GIT_TAG: claude/relative-hodge-laplacian
+      # DecLib branch, tag or commit to build against.
+      HODGE_DECLIB_GIT_TAG: main
     steps:
       - uses: actions/checkout@v4
 

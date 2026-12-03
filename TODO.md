@@ -204,7 +204,7 @@ a homogeneous Neumann condition through the dual boundary of ⋆du).
       spaces coincide).
 - [x] **Flag gaps.** Found in step 1: `hodge_laplacian` on a primal-hosted
       k-form (k ≥ 1) with essential dofs still imposes tr ⋆u = 0 through δu.
-      Fixed in DecLib itself (DecLib PR #15): `declib::hodge_laplacian` now
+      Fixed in DecLib itself (DecLib PR #15, merged): `declib::hodge_laplacian` now
       builds the relative Laplacian d P δ + δ d on spaces with essential
       conditions, and the local `hodge_operator` / `BoundaryProjection`
       workaround is gone. Natural conditions on dual-hosted forms go
