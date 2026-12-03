@@ -1,0 +1,80 @@
+/**
+ * @file output.hpp
+ * @brief Results files: meshes, fields and convergence data in one HDF5 file.
+ *
+ * A results file is a declib::CheckpointFile, so DecLib loads its meshes and
+ * forms back on any number of ranks, and declib::CheckpointFile::write_xdmf()
+ * makes it readable by ParaView and VisIt. HodgeLaplacianDEC adds two
+ * groups, written through the file's PETSc HDF5 viewer.
+ *
+ * **Layout** (version 1, on top of DecLib's layout):
+ * - `/hodge` carries the attributes `hodge_format_version` (1), `summary`
+ *   (ProblemSpec::summary()), `problem`, `dimension`, `degree`,
+ *   `orientation`, `mapping`, `formulation`, `operator`, `matrix_free`,
+ *   `boundary` (per axis, for example `x:essential/natural;y:periodic`),
+ *   `boundary_data`, `levels`, and `solved_form`: `u`, or `star_u` when
+ *   the plan solves for \f$\star u\f$.
+ * - `/hodge/convergence` holds one dataset per SourceResult member, one
+ *   entry per level: `level`, `dofs`, `harmonic`, `iterations` and `reason`
+ *   as integers; `h`, `error_max`, `error_l2`, `error_l2_d` and
+ *   `error_l2_delta` as doubles; and `cells`, an integer dataset of shape
+ *   (levels, dimension).
+ * - Meshes `level_<j>`, and on each the forms `solution_<j>` (the computed
+ *   solved form, with the harmonic part of the exact one), `exact_<j>` (the
+ *   de Rham projection of the exact solved form) and `error_<j>`. For
+ *   \f$0 < k < n\f$, their point values at cell centers
+ *   (declib::reconstruct_proxy()) are saved as `solution_proxy_<j>`,
+ *   `exact_proxy_<j>` and `error_proxy_<j>`, so that write_xdmf() can show
+ *   them.
+ *
+ * Requires DecLib built with HDF5 (declib::CheckpointFile::available()).
+ */
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include <declib/forms/form.hpp>
+#include <declib/io/checkpoint.hpp>
+
+#include "hodge/problem_spec.hpp"
+#include "hodge/source_solver.hpp"
+
+namespace hodge {
+
+struct DiscreteProblem;
+
+/// @brief Version of the HodgeLaplacianDEC layout written by write_problem().
+inline constexpr int results_format_version = 1;
+
+/**
+ * @brief Write the `/hodge` attributes describing @p spec.
+ * @param file An open file, in write or append mode.
+ * @param spec The problem.
+ * @param solved_dual True if the plan solves for \f$\star u\f$.
+ */
+void write_problem(declib::CheckpointFile& file, const ProblemSpec& spec, bool solved_dual);
+
+/**
+ * @brief Save the mesh of @p problem as `level_<j>` and its fields at level j.
+ * @param file An open file, in write or append mode.
+ * @param problem The problem at level j.
+ * @param x The computed solved form, with its harmonic part fixed.
+ */
+void save_level(declib::CheckpointFile& file, const DiscreteProblem& problem, const declib::Form& x);
+
+/**
+ * @brief Write the convergence data of @p results to `/hodge/convergence`.
+ * @param file An open file, in write or append mode.
+ * @param spec The problem (for the cells per level).
+ * @param results One result per level, in level order.
+ */
+void write_results(declib::CheckpointFile& file, const ProblemSpec& spec, const std::vector<SourceResult>& results);
+
+/// @brief Read back the convergence data written by write_results().
+[[nodiscard]] std::vector<SourceResult> read_results(declib::CheckpointFile& file);
+
+/// @brief The `summary` attribute written by write_problem().
+[[nodiscard]] std::string read_summary(declib::CheckpointFile& file);
+
+} // namespace hodge

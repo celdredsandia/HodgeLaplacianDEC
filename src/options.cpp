@@ -44,6 +44,14 @@ ProblemSpec spec_from_options()
     if (get_string("-hodge_formulation", str)) s.formulation = parse_formulation(str);
     if (get_string("-hodge_problem", str)) s.problem = parse_problem_kind(str);
     if (get_string("-hodge_manufactured", str)) s.manufactured = str;
+    if (get_string("-hodge_bc_data", str)) s.boundary_data = parse_boundary_data(str);
+    if (get_string("-hodge_operator", str)) s.primal_operator = parse_primal_operator(str);
+    {
+        PetscBool flag = PETSC_FALSE, set = PETSC_FALSE;
+        if (PetscOptionsGetBool(nullptr, nullptr, "-hodge_matrix_free", &flag, &set))
+            throw SpecError("bad option -hodge_matrix_free");
+        if (set) s.matrix_free = flag == PETSC_TRUE;
+    }
     get_int("-hodge_levels", s.levels);
     get_int("-hodge_stencil_width", s.mesh.stencil_width);
     get_int("-hodge_refinement_factor", s.mesh.refinement_factor);

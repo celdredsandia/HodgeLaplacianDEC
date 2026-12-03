@@ -14,6 +14,8 @@ std::string to_string(BCKind k)
 
 std::string to_string(ProblemKind k) { return k == ProblemKind::Source ? "source" : "eigen"; }
 std::string to_string(Formulation f) { return f == Formulation::Primal ? "primal" : "mixed"; }
+std::string to_string(BoundaryData b) { return b == BoundaryData::Homogeneous ? "homogeneous" : "inhomogeneous"; }
+std::string to_string(PrimalOperator o) { return o == PrimalOperator::DecLib ? "declib" : "composed"; }
 std::string to_string(Orientation o) { return o == Orientation::Straight ? "straight" : "twisted"; }
 std::string to_string(Complex c) { return c == Complex::Primal ? "primal" : "dual"; }
 
@@ -50,6 +52,20 @@ Formulation parse_formulation(std::string_view s)
     if (s == "primal") return Formulation::Primal;
     if (s == "mixed") return Formulation::Mixed;
     bad("formulation", s, "primal or mixed");
+}
+
+BoundaryData parse_boundary_data(std::string_view s)
+{
+    if (s == "homogeneous") return BoundaryData::Homogeneous;
+    if (s == "inhomogeneous") return BoundaryData::Inhomogeneous;
+    bad("boundary data", s, "homogeneous or inhomogeneous");
+}
+
+PrimalOperator parse_primal_operator(std::string_view s)
+{
+    if (s == "declib") return PrimalOperator::DecLib;
+    if (s == "composed") return PrimalOperator::Composed;
+    bad("primal operator", s, "declib or composed");
 }
 
 Orientation parse_orientation(std::string_view s)

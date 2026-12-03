@@ -41,6 +41,9 @@ if(HODGE_BUILD_LIBRARY)
     src/mesh_factory.cpp
     src/bc_translator.cpp
     src/manufactured.cpp
+    src/discrete_problem.cpp
+    src/assembly.cpp
+    src/output.cpp
     src/source_solver.cpp
   )
   add_library(Hodge::hodge ALIAS hodge)

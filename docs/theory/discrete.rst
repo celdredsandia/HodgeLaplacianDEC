@@ -3,10 +3,10 @@ Discretization with DecLib
 
 .. note::
 
-   This section grows with the code. Step 1 covers cochains, the grid
-   mappings and the boundary conditions; the primal and mixed assemblies, the
-   eigensolver set-up and the observed convergence rates are added in steps 2
-   and 3.
+   This section grows with the code. It covers cochains, the grid mappings,
+   the boundary conditions and their data, the primal and mixed assemblies,
+   harmonic forms and the observed convergence of the source problem. The
+   eigensolver set-up is added in step 3.
 
 Cochains and grid mappings
 --------------------------
@@ -99,7 +99,177 @@ a test keeps this copy in sync with the code.
 .. include:: bc-table.md
    :parser: myst_parser.sphinx_
 
-Every cell is exercised by a test that solves a source problem with a
-manufactured solution and checks second-order convergence, on 1, 2 and 4 MPI
-ranks, for boundary configurations that mix essential and natural faces (one
-axis always has mixed faces, so there are no harmonic forms in step 1).
+Every cell is exercised by tests that solve source problems with
+manufactured solutions and check second-order convergence on 1, 2 and 4 MPI
+ranks (see `Observed convergence`_).
+
+Boundary data
+-------------
+
+An essential face carries two traces, :math:`\tr u` and :math:`\tr\delta u`;
+a natural face carries :math:`\tr\star u` and :math:`\tr\star du`. With
+nonzero data each mechanism adds a known *affine part* to the discrete
+:math:`\delta u`, :math:`du` or :math:`\Delta u`, computed once from the data
+and moved to the right-hand side:
+
+Essential dofs (primal-hosted forms)
+   The constrained values of :math:`u` are the de Rham projection of the
+   exact solution, written by ``apply_essential``. :math:`\sigma = \delta u`
+   is fixed to the projection :math:`g_\sigma` of :math:`\tr\delta u` on the
+   :math:`(k-1)`-dofs of the essential regions, where :math:`P_{k-1}` removes
+   :math:`\delta x`.
+Dual boundary cells (dual-hosted forms)
+   The data go on the extended dual boundary cells, of :math:`u` itself
+   (:math:`\tr u`) and of :math:`\sigma` (:math:`\tr\delta u`). A *lift*,
+   a form with zero owned values and the data on its boundary cells, gives
+   the affine parts :math:`a_{du} = d\,\mathrm{lift}(u)` and
+   :math:`a_{d\sigma} = d\,\mathrm{lift}(\sigma)`.
+Implicit natural (primal-hosted forms)
+   :math:`\delta = \pm\star d\star` reads the extended boundary cells of
+   :math:`\star u` and of :math:`\star du`. Lifts of :math:`\tr\star u` and
+   :math:`\tr\star du` there give the affine parts :math:`a_\sigma` of
+   :math:`\delta u` and :math:`a_\delta` of :math:`\delta(du)`.
+
+Natural data on a dual-hosted form become essential data on
+:math:`v = \star u`. With
+:math:`\sigma = P(\delta u + a_\sigma) + g_\sigma`, the discrete equation is
+
+.. math::
+
+   \Delta u = d\sigma + a_{d\sigma} + \delta(du + a_{du}) + a_\delta,
+
+so the solver works with the homogeneous operator and the right-hand side
+:math:`f - a_\Delta`, where
+:math:`a_\Delta = d(P a_\sigma + g_\sigma) + a_{d\sigma} + \delta a_{du} + a_\delta`.
+
+The manufactured solutions exercise all four traces. On top of a separable
+solution that satisfies the homogeneous conditions, each inhomogeneous trace
+gets a term that is nonzero in that trace only. For example,
+:math:`\delta\chi` with :math:`\chi` free on the essential faces has
+:math:`\tr\delta\chi \ne 0` but :math:`\delta\delta\chi = 0`, and
+:math:`d\phi` with :math:`\phi` homogeneous has :math:`\tr d\phi = 0` but
+:math:`\tr\delta d\phi \ne 0`. The essential and natural classes are closed
+under :math:`d` and :math:`\delta` face by face, so each term leaves the other
+conditions homogeneous (``ManufacturedForm::exact_solution``).
+
+Primal and mixed assembly
+-------------------------
+
+Let :math:`W_j` be the diagonal of the discrete :math:`L^2` inner product on
+:math:`j`-forms: the diagonal Hodge star times the signs of the topological
+pairing, so :math:`(\alpha, \beta) = \alpha^T W_j \beta` with all entries
+positive. With :math:`D = d_{k-1}` and :math:`D_k = d_k`, the codifferential is
+exactly the adjoint of :math:`d` in this inner product,
+:math:`\delta_k = W_{k-1}^{-1} D^T W_k`. The tests check this by comparing
+DecLib's operator with a hand-built one to round-off.
+
+Primal
+   Multiplying :math:`\Delta_E` by :math:`W_k` gives the symmetric positive
+   semi-definite system
+
+   .. math::
+
+      K = W_k D P W_{k-1}^{-1} P D^T W_k + D_k^T W_{k+1} D_k,
+      \qquad K u = W_k (f - a_\Delta).
+
+   ``-hodge_operator declib`` assembles ``declib::hodge_laplacian`` and
+   scales its rows; ``composed`` builds :math:`K` from :math:`D`,
+   :math:`D_k` and the weights; ``-hodge_matrix_free`` applies the DecLib
+   operator without assembling it.
+Mixed
+   With :math:`\sigma = \delta u` as a second unknown, the system is
+   symmetric indefinite:
+
+   .. math::
+
+      \begin{bmatrix} -W_{k-1} & D^T W_k \\ W_k D & D_k^T W_{k+1} D_k \end{bmatrix}
+      \begin{bmatrix} \sigma \\ u \end{bmatrix}
+      =
+      \begin{bmatrix} -W_{k-1} a_\sigma \\ W_k (f - a_{d\sigma} - \delta a_{du} - a_\delta) \end{bmatrix}.
+
+   It is built as a ``MatNest`` of DecLib operators and converted to AIJ;
+   the essential :math:`\sigma` and :math:`u` dofs are eliminated with their
+   data (:math:`g_\sigma` and :math:`\tr u`).
+
+Why they coincide
+   The first row gives :math:`\sigma = W_{k-1}^{-1} D^T W_k u + a_\sigma`,
+   and substituting it into the second row gives :math:`K` and the primal
+   right-hand side exactly. With a diagonal star nothing is approximated by
+   the elimination, so the two formulations give the same solution to solver
+   tolerance (a test checks every case). The mixed form needs
+   :math:`W_{k-1}` but never its inverse, which matters once the star is
+   not diagonal (a Galerkin star, or unstructured grids): the eliminated
+   operator would then be dense.
+
+Harmonic forms
+--------------
+
+On a box with per-axis conditions, the discrete harmonic :math:`k`-forms
+(the kernel of :math:`K` on the constrained space) are spanned by the
+constant forms :math:`dx^A`, :math:`|A| = k`, whose axes include every axis
+with essential conditions on both faces and no axis with natural conditions
+on both faces. An axis with one face of each kind has no cohomology at all.
+Their number is the coefficient of :math:`t^k` in the product of the per-axis
+Poincaré polynomials: periodic :math:`1 + t`, natural :math:`1`, essential
+:math:`t`, mixed :math:`0`. The tests check this count and that each basis
+form is in the kernel of the assembled operator to round-off.
+
+The basis, orthonormalized in the :math:`W_k` inner product, is attached to
+the primal system (and as :math:`(0, h)` to the mixed one) as a PETSc null
+space. The Krylov solvers then find the solution orthogonal to it, and the
+harmonic part is set to that of the exact solution before errors are
+measured.
+
+Observed convergence
+--------------------
+
+Errors are relative and taken against the de Rham projection of the exact
+solution: the max norm and the discrete :math:`L^2` norm
+:math:`\lVert e\rVert^2 = e^T W_k e` of :math:`u`, and the :math:`L^2`
+norms of :math:`du` and :math:`\delta u` (the discrete ones include the
+affine parts). The test matrix covers :math:`n = 1, 2, 3`, every :math:`k`,
+both orientations, both mappings, both formulations, and the boundary sets
+all periodic, all essential, all natural and one per-face mix, all with
+inhomogeneous data. That is 240 convergence studies. Between
+:math:`16^n` and :math:`32^n` cells (:math:`8^3` and :math:`16^3` in 3D),
+all four errors converge at order 2 (observed 1.9 to 2.1), apart from two
+effects of the boundary cells of the dual complex.
+
+The dual complex's boundary cells are half cells, and quarter or eighth
+cells at corners. The diagonal Hodge star places each one at its primal
+partner on the boundary, so a half dual cell's value behaves like the
+integrand at the boundary times the half-cell measure, not like the integral
+over the half cell. The two differ by a relative :math:`O(h)`, which shows
+when the exact solution's normal derivative there does not vanish. Data that
+vanish (sine-type solutions at essential faces, cosine-type at natural
+ones) hide the effect.
+
+Half cells of dual-hosted forms with data
+   For a dual-hosted :math:`k`-form with data on its extended boundary cells,
+   the values on the half cells next to the boundary carry an :math:`O(h)`
+   relative error. That is a layer of width :math:`h`, so the :math:`L^2`
+   rate drops toward :math:`3/2` and the max-norm rate toward 1, in
+   :math:`u` for :math:`1 \le k < n` (its own cells include half cells) and
+   in :math:`du` for every :math:`k < n`. Observed: :math:`du` 1.45 to 1.5;
+   :math:`u` in :math:`L^2` 1.68 (2D) and 1.72 to 1.76 (3D); max 1.0 (2D,
+   :math:`k = 1`).
+Corners of primal-hosted forms with natural data
+   For a primal-hosted :math:`k`-form, :math:`k \ge 1`, with nonzero natural
+   data on two or more axes, :math:`\star u` and :math:`\star du` have quarter
+   cells at the corners (and edges in 3D) where natural faces meet. The
+   resulting error is local, so the :math:`L^2` rates stay at 2 (observed
+   1.84 to 2.05) while the max-norm rate drops toward 1 (observed 1.1 to
+   1.3).
+
+Neither effect is a defect in how the data are imposed. The Hodge star
+conjugates the two cases exactly: the twisted :math:`k`-form problem with a
+source :math:`f` is the straight :math:`(n-k)`-form problem with the dual
+conditions and the source :math:`\star R f`. Its operators, boundary terms
+and harmonic forms correspond to round-off, and the starred solution agrees
+with the conjugate solution to solver tolerance. A test checks this for every
+case. Measured against the projection :math:`R\star u` on the primal grid,
+the starred twisted solution converges at order 2. Only the reference
+projection on the half dual cells differs. A non-diagonal star, or a
+boundary-corrected one, would remove both effects. The convergence tests
+assert order 2 (rate above 1.7) everywhere else, and in these two
+categories rates above 1.4 in :math:`L^2` and above 0.9 in the max norm.

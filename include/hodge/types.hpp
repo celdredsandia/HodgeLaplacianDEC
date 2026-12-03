@@ -70,8 +70,24 @@ enum class Formulation {
     Mixed   ///< Saddle point in \f$(\sigma, u)\f$ with \f$\sigma = \delta u\f$; never inverts a star.
 };
 
+/// @brief Whether the manufactured solution has nonzero boundary data.
+enum class BoundaryData {
+    Homogeneous,  ///< Zero traces on every face.
+    Inhomogeneous ///< Nonzero data in the conditions the solver can impose (see ManufacturedForm::exact_solution()).
+};
+
+/// @brief How the primal (eliminated) operator is built.
+enum class PrimalOperator {
+    DecLib,  ///< declib::hodge_laplacian(), with \f$\delta = \pm\star d \star\f$ on the other complex.
+    Composed ///< \f$M_k d P M_{k-1}^{-1} d^T M_k + d^T M_{k+1} d\f$ from assembled incidence matrices.
+};
+
 /// @brief Lower-case name, for options, configs and output.
 [[nodiscard]] std::string to_string(BCKind k);
+/// @copydoc to_string(BCKind)
+[[nodiscard]] std::string to_string(BoundaryData b);
+/// @copydoc to_string(BCKind)
+[[nodiscard]] std::string to_string(PrimalOperator o);
 /// @copydoc to_string(BCKind)
 [[nodiscard]] std::string to_string(ProblemKind k);
 /// @copydoc to_string(BCKind)
@@ -93,5 +109,9 @@ enum class Formulation {
 [[nodiscard]] Orientation parse_orientation(std::string_view s);
 /// @copydoc parse_bc_kind
 [[nodiscard]] GridMapping parse_grid_mapping(std::string_view s);
+/// @copydoc parse_bc_kind
+[[nodiscard]] BoundaryData parse_boundary_data(std::string_view s);
+/// @copydoc parse_bc_kind
+[[nodiscard]] PrimalOperator parse_primal_operator(std::string_view s);
 
 } // namespace hodge

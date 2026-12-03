@@ -5,8 +5,10 @@ A small C++ library, command-line driver and workflow toolkit that uses
 source problem and the Hodge eigenvalue problem for scalar-valued differential
 forms, with convergence testing, plotting and documentation.
 
-Status: step 1 done (scaffold, problem spec, BC design, manufactured
-solutions, a primal source solver, theory sections 1 and 2); step 2 next. Steps are listed in the order they will be
+Status: steps 1 and 2 done (scaffold, problem spec, BC design, manufactured
+solutions; primal and mixed source solvers with inhomogeneous data, harmonic
+forms and the convergence matrix; theory sections 1 to 3 for the source
+problem; C++ API docs); step 3 next. Steps are listed in the order they will be
 done; documentation (step 5) runs alongside steps 1 to 4.
 
 ---
@@ -73,15 +75,19 @@ grids.
   [ M_k d        dᵀ M_{k+1} d  ] [u] = [M_k f]
   ```
 
-  (signs fixed in step 2 so the system is symmetric indefinite), built with
-  PETSc `MatNest` or a monolithic AIJ with an index-set split for
-  `PCFIELDSPLIT`.
+  As built in step 2 (symmetric indefinite, W_j = pairing signs × diagonal
+  of `mass(V_j)`):
+  `[[-W_{k-1}, dᵀ W_k], [W_k d, dᵀ W_{k+1} d]]`, as a PETSc `MatNest`
+  converted to AIJ with an index-set split for `PCFIELDSPLIT`.
 
 ### Expected convergence (to be confirmed numerically)
 
 - **Source problem, diagonal ⋆, uniform grids:** order 2 in all norms for
-  every n, k, orientation, mapping and BC (DecLib already shows order 2 for the
-  periodic consistency error and 0-form Poisson).
+  every n, k, orientation, mapping and BC. **Confirmed in step 2**, except two
+  boundary-cell effects with nonzero data (see `docs/theory/discrete.rst`,
+  "Observed convergence"): dual-hosted forms with data on their dual boundary
+  cells (L2 → 3/2, max → 1 on the half cells) and primal-hosted k ≥ 1 forms
+  with natural data on two or more axes (max → 1 at corners, L2 stays 2).
 - **Eigenvalues:** expected order 2. In 1D the 0-form operator is the
   3-point stencil, λ_h = (4/h²) sin²(mπh/2L) = λ(1 − λh²/12 + …); box spectra
   are sums of 1D spectra, so the h² term survives in 2D/3D, and ⋆ only
@@ -237,34 +243,42 @@ a homogeneous Neumann condition through the dual boundary of ⋆du).
 
 ## Step 2: source problem and convergence
 
-- [ ] **Assembly:**
-  - primal: `hodge_laplacian(V)` and the hand-built composition, both
-    assembled (`assemble()`), and matrix-free (`shell()`) for large runs;
-  - mixed: block system above, as `MatNest` and monolithic AIJ.
-- [ ] **Boundary conditions:** via `BCTranslator`; essential with
-      `apply_essential`, inhomogeneous natural data via `boundary_lift()` moved
-      to the right-hand side.
-- [ ] **Harmonic forms and solvability:** build a discrete harmonic basis
-      (known closed forms for boxes/tori, e.g. constants and coordinate forms
-      dx^A on periodic axes; or computed from the kernel by a small SLEPc
-      solve), attach it with `MatSetNullSpace`, project the right-hand side,
-      and fix the solution's harmonic part to match the manufactured one.
-- [ ] **Solvers:** KSP options from the config/PETSc options, sensible
-      defaults: CG + AMG/Jacobi for the SPD primal system, MINRES or GMRES +
-      `PCFIELDSPLIT` (Schur) for the mixed one, MUMPS as a robust fallback.
-- [ ] **Errors:** compare against the de Rham projection of the exact solution
-      (`from_function`): mass-weighted discrete L2 ‖e‖² = ⟨e, M e⟩, max norm,
-      and the L2 error of d u and δu (energy-type norms); also the error of the
-      reconstructed field (shared with plotting, step 4).
-- [ ] **Convergence study:** levels N₀·2^j (N₀ = 8 or 16, fewer levels in 3D),
-      observed rates log₂(e_j / e_{j+1}), CSV output.
-- [ ] **Cross-checks:** primal and mixed solutions agree to solver tolerance;
-      both mappings agree; twisted k ≅ straight n−k under ⋆.
-- [ ] **CTest:** loop over n ∈ {1,2,3}, k ∈ {0..n}, both orientations, both
-      mappings, BC sets {all periodic, all essential, all natural, one mixed
-      per-face case}, both formulations; assert order 2 on the finest pair
-      (threshold set from the first sweep). Small grids so CTest stays fast;
-      full sweeps go through `hodge-flow`.
+Done in PR "Step 2: source solver" (branch `claude/step2-source-solver`).
+
+- [x] **Assembly:**
+  - primal: `hodge_laplacian(V)` (DecLib's relative Laplacian, DecLib #15)
+    and the hand-built composition, both assembled, and matrix-free
+    (`shell()`), `-hodge_operator`, `-hodge_matrix_free`;
+  - mixed: block system above, as `MatNest` converted to monolithic AIJ.
+- [x] **Boundary conditions:** via the BC plan; all four traces with nonzero
+      data (tr u and tr δu on essential faces, tr ⋆u and tr ⋆du on natural
+      ones) as affine parts on the right-hand side (`DiscreteProblem`),
+      `-hodge_bc_data inhomogeneous`.
+- [x] **Harmonic forms and solvability:** closed-form basis dx^A from the
+      per-axis Poincaré factors, `MatSetNullSpace` on both systems, harmonic
+      part of the solution set to the manufactured one.
+- [x] **Solvers:** primal CG + GAMG (none when matrix-free); mixed FGMRES +
+      Schur `PCFIELDSPLIT` (selfp is exact: one iteration); MUMPS fallback
+      documented. All overridable under `hodge_` / `hodge_mixed_`.
+- [x] **Errors:** relative max norm and W-weighted L2 of u, L2 of du and δu,
+      against the de Rham projection. The reconstructed-field error moves to
+      step 4 (shared with plotting).
+- [x] **Convergence study:** `convergence_study`, `observed_rates`.
+- [x] **Results files** (Chris, 2026-12-03: use DecLib's `CheckpointFile`,
+      not CSV): one HDF5 file per run with the problem description, the
+      mesh and fields of every level (cochains, plus cell-centre proxies for
+      0 < k < n), and the convergence data; `-hodge_output FILE.h5` also
+      writes `FILE.xmf` for ParaView. Layout in `include/hodge/output.hpp`
+      and `docs/user-guide/results.rst`.
+- [x] **Cross-checks:** primal = mixed (and composed, matrix-free) to solver
+      tolerance; both mappings agree; twisted k = ⋆ straight n−k exactly
+      (operators, data and harmonic forms; solutions to solver tolerance).
+- [x] **CTest:** `Source.ConvergenceMatrix`: n ∈ {1,2,3}, all k, both
+      orientations and mappings, BC sets {periodic, essential, natural, one
+      per-face mix}, both formulations, inhomogeneous data; 16/32 cells
+      (8/16 in 3D). Asserts rate > 1.7 for the L2 errors of u, du, δu and the
+      max error, except the two documented boundary-cell categories
+      (L2 > 1.4, max > 0.9). Runs on 1, 2 and 4 ranks.
 
 ---
 
@@ -330,7 +344,7 @@ a homogeneous Neumann condition through the dual boundary of ⋆du).
   eigen: {count: 20, target: 0.0}
   refinement: {levels: 5, factor: 2}
   solver_options: {ksp_type: minres, pc_type: fieldsplit}   # passed as PETSc options
-  output: {fields: true, format: auto, convergence_csv: true}
+  output: {file: results.h5, fields: true}   # HDF5 results file (CheckpointFile) + XDMF
   ```
 
 - [ ] `schema/hodge-run.schema.json` (JSON Schema 2020-12) as the single source
@@ -359,22 +373,24 @@ a homogeneous Neumann condition through the dual boundary of ⋆du).
       options file, the log, outputs, timings, and DecLib/HodgeLaplacianDEC git
       hashes; skips runs whose results are up to date (resume). Slurm/batch
       submission later.
-- [ ] `hodge-flow collect RESULTS_DIR`: merges per-run CSVs into one table,
-      computes observed rates, and calls the plotting.
+- [ ] `hodge-flow collect RESULTS_DIR`: reads the `/hodge` attributes and
+      `/hodge/convergence` of each run's results file (h5py), merges them into
+      one table, computes observed rates, and calls the plotting.
 - [ ] pytest for generation, validation, options-file translation and collect.
 - [ ] Ship sweep specs that reproduce the step 2 and 3 convergence studies.
 
 ### 4.3 Output from the C++ side
 
-- [ ] Convergence tables and spectra as CSV.
-- [ ] Fields for 1D/2D as `.npy` arrays plus a JSON metadata file (form type,
-      mapping, grid, component order, coordinates), written without extra
-      dependencies.
-- [ ] Fields for 3D as VTK rectilinear grids (`.vtr`), e.g. through
-      `DMStagVecSplitToDMDA` and PETSc's VTK viewer, or a small writer.
-- [ ] Reconstruction of cochains to point values for plotting (vector proxies
-      at cell centres or vertices), shared with the reconstructed-field error
-      in steps 2 and 3.
+All output goes through DecLib's `CheckpointFile` (HDF5) and
+`write_xdmf` (Chris, 2026-12-03).
+
+- [x] Source problem: results file with meshes, fields, proxies and the
+      convergence data (step 2, `output.hpp`).
+- [ ] Eigenproblem: spectra (computed and exact eigenvalues per level) under
+      `/hodge/spectrum` and eigenforms as forms (or a series indexed by mode).
+- [x] Reconstruction of cochains to point values for plotting: DecLib's
+      `ProxyReconstruction` (cell-centre proxies are saved for 0 < k < n).
+- [ ] The reconstructed-field error, from the same proxies.
 
 ### 4.4 Plotting (Python)
 
@@ -394,7 +410,7 @@ a homogeneous Neumann condition through the dual boundary of ⋆du).
 ### 5.1 Docs infrastructure
 
 - [ ] Sphinx + Doxygen/Breathe like DecLib, built in CI with warnings as
-      errors; deployed to GitHub Pages.
+      errors (done in step 2); deployed to GitHub Pages (to do).
 - [ ] Every public C++ class/function documented with Doxygen; Python
       docstrings for `hodge_flow`.
 - [ ] Pages: installation (PETSc with Kokkos, SLEPc, MUMPS; DecLib),
@@ -428,12 +444,14 @@ a homogeneous Neumann condition through the dual boundary of ⋆du).
    - [ ] Cochains, primal/dual complexes, both grid mappings, the de Rham map.
    - [ ] Diagonal Hodge star, extended dual cells, essential conditions as
          constrained dofs.
-   - [ ] Primal and mixed assemblies and why they coincide in DEC; when the
+   - [x] Primal and mixed assemblies and why they coincide in DEC; when the
          mixed form is preferred (dense ⋆).
+   - [x] Boundary data for all four traces; harmonic forms on boxes.
    - [ ] SLEPc setup (GHEP, shift-invert, free-dof restriction, mixed
          eigenproblem).
-   - [ ] Expected and observed convergence rates, including the eigenvector
-         superconvergence/exactness analysis.
+   - [ ] Expected and observed convergence rates (source problem done in
+         step 2, with the boundary-cell analysis), including the eigenvector
+         superconvergence/exactness analysis (step 3).
    - [ ] What changes for unstructured grids.
 
 ---
@@ -457,11 +475,13 @@ mesh factory to keep that boundary honest.
 
 ## Open items
 
-- [ ] Exact CTest rate thresholds (set from the first sweep).
+- [x] Exact CTest rate thresholds (set from the first sweep, step 2).
 - [x] Where CI gets PETSc + SLEPc + MUMPS (own cached build vs extending
       DecLib's `petsc-cache`).
 - [ ] Slurm/batch support in `hodge-flow run` (later).
-- [ ] Gaps found in the step 1.3 table, to be raised against DecLib: make
-      `hodge_laplacian` constrain δu on a space's essential faces (the relative
-      Laplacian), and consider a direct natural-BC mechanism for dual forms.
+- [x] Make DecLib's `hodge_laplacian` constrain δu on a space's essential
+      faces (the relative Laplacian): DecLib #15.
+- [ ] Consider raising against DecLib: a direct natural-BC mechanism for dual
+      forms, and a boundary-corrected Hodge star on the half dual cells (would
+      remove the two boundary-cell rate reductions).
 - [ ] License.

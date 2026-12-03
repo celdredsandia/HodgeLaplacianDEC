@@ -59,6 +59,9 @@ struct ProblemSpec {
     std::vector<AxisBC> boundary;                            ///< One entry per axis.
     MeshSpec mesh;                                           ///< Mesh at level 0.
     std::string manufactured = "trig";                       ///< Manufactured-solution family (source problems).
+    BoundaryData boundary_data = BoundaryData::Homogeneous;  ///< Zero or nonzero boundary data in the manufactured solution.
+    PrimalOperator primal_operator = PrimalOperator::DecLib; ///< How the primal operator is built.
+    bool matrix_free = false;                                ///< Apply the primal operator matrix-free (no preconditioner).
     int levels = 3;                                          ///< Refinement levels for convergence studies.
 
     /// @brief Fill unset fields (cells, lengths, boundary) with defaults for the dimension.

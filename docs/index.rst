@@ -7,10 +7,11 @@ for straight and twisted :math:`k`-forms in one, two and three dimensions,
 with periodic, essential and natural boundary conditions, using the discrete
 exterior calculus library `DecLib <https://github.com/celdredsandia/DecLib>`_.
 
-The project is being built in steps (see ``TODO.md`` in the repository). Step 1
-provides the problem specification, the mesh layer, the boundary-condition
-translator, manufactured solutions, a first primal source solver and the
-theory document.
+The project is being built in steps (see ``TODO.md`` in the repository). Steps
+1 and 2 provide the problem specification, the mesh layer, the
+boundary-condition translator, manufactured solutions, the primal and mixed
+source solvers with inhomogeneous boundary data and harmonic forms, the
+convergence tests, the theory document and the C++ API reference.
 
 .. toctree::
    :maxdepth: 2
@@ -23,9 +24,16 @@ theory document.
    :caption: User guide
 
    user-guide/cli
+   user-guide/results
 
 .. toctree::
    :maxdepth: 2
    :caption: Theory
 
    theory/index
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Reference
+
+   api/index
