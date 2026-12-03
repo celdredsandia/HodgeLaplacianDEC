@@ -41,6 +41,7 @@ void ProblemSpec::validate() const
     if (mesh.stencil_width < 1) fail("stencil_width must be at least 1");
     if (mesh.refinement_factor < 2) fail("refinement_factor must be at least 2");
     if (levels < 1) fail("levels must be at least 1");
+    if (eigen_count < 1) fail("eigen_count must be at least 1");
     if (manufactured != "trig") fail("unknown manufactured solution '" + manufactured + "' (expected trig)");
     if (matrix_free && formulation != Formulation::Primal) fail("matrix_free needs the primal formulation");
     if (matrix_free && primal_operator != PrimalOperator::DecLib) fail("matrix_free needs the declib primal operator");
@@ -70,7 +71,11 @@ std::string ProblemSpec::summary() const
     if (formulation == Formulation::Primal && primal_operator != PrimalOperator::DecLib)
         s << "(" << to_string(primal_operator) << ")";
     if (matrix_free) s << "(matrix-free)";
-    s << " data=" << to_string(boundary_data) << " bc=";
+    if (problem == ProblemKind::Eigen)
+        s << " modes=" << eigen_count;
+    else
+        s << " data=" << to_string(boundary_data);
+    s << " bc=";
     for (std::size_t a = 0; a < boundary.size(); ++a) {
         const auto& b = boundary[a];
         s << (a ? "," : "") << axis_name(static_cast<int>(a)) << ":";

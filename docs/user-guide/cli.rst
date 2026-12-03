@@ -2,9 +2,9 @@ Command-line driver
 ===================
 
 ``hodge-cli`` reads a problem from PETSc options, prints how its boundary
-conditions are imposed, and (with ``-hodge_solve``) solves the source problem
-for a manufactured solution on each refinement level, printing errors and
-observed convergence rates.
+conditions are imposed, and (with ``-hodge_solve``) solves on each refinement
+level, printing errors and observed convergence rates: the source problem for
+a manufactured solution, or the eigenproblem against the exact spectrum.
 
 .. code-block:: bash
 
@@ -37,7 +37,9 @@ Problem options
    * - ``-hodge_matrix_free``
      - apply the primal ``declib`` operator without assembling it (no preconditioner by default)
    * - ``-hodge_problem``
-     - ``source``, ``eigen`` (step 3)
+     - ``source`` (default) or ``eigen``: :math:`\Delta u = \lambda u` with homogeneous conditions
+   * - ``-hodge_eigen_count``
+     - eigenpairs wanted (default 10); more are computed if the last eigenspace is larger
    * - ``-hodge_bc_x`` (``_y``, ``_z``)
      - ``periodic``, ``essential`` or ``natural`` on both faces (default periodic)
    * - ``-hodge_bc_x_low``, ``-hodge_bc_x_high``
@@ -70,9 +72,21 @@ Actions
    between levels. Errors are taken against the de Rham projection of the
    exact solution, after the harmonic part of the computed solution is set to
    that of the exact one.
+``-hodge_problem eigen -hodge_solve``
+   Solve the eigenproblem on every level. The first table has one row per
+   level: mesh size, size of the eigenproblem (free dofs), modes compared,
+   converged eigenpairs, computed zero eigenvalues and the Betti number
+   (they must agree). The second has one row per mode at the finest level:
+   exact and computed eigenvalue, relative eigenvalue error (absolute for a
+   zero eigenvalue), the angle :math:`\lVert\sin\Theta\rVert_F` between the
+   exact and computed eigenspaces, the largest relative max-norm error of an
+   exact eigenform's projection on the computed eigenspace, and the observed
+   rates of the eigenvalue error and of the angle between the last two
+   levels. Angles at round-off give meaningless rates.
 ``-hodge_output FILE.h5``
    With ``-hodge_solve``, also write a results file: the problem
-   description, the mesh and fields of every level and the convergence data,
+   description, the mesh and fields of every level and the convergence data
+   (for eigenproblems, the spectra and the computed eigenforms),
    in one HDF5 file (see :doc:`results`), plus ``FILE.xmf`` for ParaView and
    VisIt.
 
@@ -97,3 +111,29 @@ Any of these can be overridden on the command line. Harmonic forms are
 attached to both systems as a null space. MUMPS is a robust direct fallback
 when there are none, for example
 ``-hodge_ksp_type preonly -hodge_pc_type lu -hodge_pc_factor_mat_solver_type mumps``.
+
+Eigensolvers
+------------
+
+The eigenproblem is solved with SLEPc, under the options prefix
+``hodge_eigen_`` (see :doc:`../theory/discrete`). The defaults are
+Krylov-Schur with shift-and-invert about :math:`-1`, a direct :math:`LDL^T`
+factorization of the shifted matrix by MUMPS with a tiny pivoting threshold,
+and tolerance :math:`10^{-11}`. The factorization takes the prefix
+``hodge_eigen_st_`` in both formulations (the mixed problem is
+shift-inverted by hand, so ``-hodge_eigen_st_type`` applies to primal only):
+
+.. code-block:: text
+
+   -hodge_eigen_st_type sinvert -hodge_eigen_st_ksp_type preonly
+   -hodge_eigen_st_pc_type cholesky -hodge_eigen_st_pc_factor_mat_solver_type mumps
+   -hodge_eigen_st_mat_mumps_cntl_1 1e-6 -hodge_eigen_eps_tol 1e-11
+
+With MUMPS, a Sylvester inertia count checks that no eigenvalue below the
+wanted ones was missed, and repeats the solve with more pairs if one was
+(see :doc:`../theory/discrete`). Without MUMPS the factorization is PETSc's
+LU and there is no such check. Any SLEPc option can be
+given, for example ``-hodge_eigen_eps_view`` or ``-hodge_eigen_eps_monitor_conv``.
+HodgeLaplacianDEC needs SLEPc for eigenproblems; without it,
+``-hodge_problem eigen -hodge_solve`` reports that it is unsupported.
+

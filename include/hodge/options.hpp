@@ -21,6 +21,7 @@
  * | `-hodge_stencil_width` | halo width |
  * | `-hodge_refinement_factor` | cell factor between levels |
  * | `-hodge_levels` | number of refinement levels |
+ * | `-hodge_eigen_count` | eigenpairs to compute (eigen problems) |
  * | `-hodge_manufactured` | manufactured-solution family (`trig`) |
  */
 #pragma once

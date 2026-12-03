@@ -53,6 +53,7 @@ ProblemSpec spec_from_options()
         if (set) s.matrix_free = flag == PETSC_TRUE;
     }
     get_int("-hodge_levels", s.levels);
+    get_int("-hodge_eigen_count", s.eigen_count);
     get_int("-hodge_stencil_width", s.mesh.stencil_width);
     get_int("-hodge_refinement_factor", s.mesh.refinement_factor);
 

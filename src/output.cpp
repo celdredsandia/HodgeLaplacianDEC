@@ -1,5 +1,6 @@
 #include "hodge/output.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 
@@ -23,6 +24,7 @@ void check(PetscErrorCode ierr)
 
 const char* const group = "/hodge";
 const char* const conv_group = "/hodge/convergence";
+const char* const spec_group = "/hodge/spectrum";
 
 void attr(PetscViewer v, const char* name, const std::string& value)
 {
@@ -49,11 +51,14 @@ bool is_root(MPI_Comm comm)
     return rank == 0;
 }
 
-void write_real(PetscViewer v, MPI_Comm comm, const char* name, const std::vector<Real>& values)
+void write_real(PetscViewer v, MPI_Comm comm, const char* name, const std::vector<Real>& values, PetscInt bs = 1)
 {
     const bool root = is_root(comm);
     Vec x;
-    check(VecCreateMPI(comm, root ? static_cast<PetscInt>(values.size()) : 0, PETSC_DETERMINE, &x));
+    check(VecCreate(comm, &x));
+    check(VecSetSizes(x, root ? static_cast<PetscInt>(values.size()) : 0, PETSC_DETERMINE));
+    check(VecSetBlockSize(x, bs));
+    check(VecSetFromOptions(x));
     check(PetscObjectSetName(reinterpret_cast<PetscObject>(x), name));
     if (root) {
         PetscScalar* a;
@@ -236,6 +241,87 @@ std::vector<SourceResult> read_results(declib::CheckpointFile& file)
         r.error_l2 = el2.at(i);
         r.error_l2_d = el2d.at(i);
         r.error_l2_delta = el2s.at(i);
+    }
+    return out;
+}
+
+void write_spectrum(declib::CheckpointFile& file, const std::vector<EigenResult>& results)
+{
+    PetscViewer v = file.viewer();
+    const MPI_Comm comm = file.comm();
+    const std::size_t modes = results.empty() ? 0 : results.front().exact.size();
+    check(PetscViewerHDF5WriteGroup(v, spec_group));
+    check(PetscViewerHDF5PushGroup(v, spec_group));
+    std::vector<PetscInt> level, dofs, harmonic, zero, conv, its;
+    std::vector<Real> h, exact, computed, sub, vec;
+    for (const auto& r : results) {
+        if (r.exact.size() != modes) throw std::runtime_error("write_spectrum: levels with different mode counts");
+        level.push_back(r.level);
+        dofs.push_back(r.dofs);
+        harmonic.push_back(r.harmonic);
+        zero.push_back(r.zero_modes);
+        conv.push_back(r.converged);
+        its.push_back(r.iterations);
+        h.push_back(r.h);
+        exact.insert(exact.end(), r.exact.begin(), r.exact.end());
+        computed.insert(computed.end(), r.computed.begin(), r.computed.end());
+        sub.insert(sub.end(), r.subspace_error.begin(), r.subspace_error.end());
+        vec.insert(vec.end(), r.vector_error.begin(), r.vector_error.end());
+    }
+    const auto bs = static_cast<PetscInt>(std::max<std::size_t>(modes, 1));
+    write_int(v, comm, "level", level);
+    write_int(v, comm, "dofs", dofs);
+    write_int(v, comm, "harmonic", harmonic);
+    write_int(v, comm, "zero_modes", zero);
+    write_int(v, comm, "converged", conv);
+    write_int(v, comm, "iterations", its);
+    write_real(v, comm, "h", h);
+    write_real(v, comm, "exact", exact, bs);
+    write_real(v, comm, "computed", computed, bs);
+    write_real(v, comm, "subspace_error", sub, bs);
+    write_real(v, comm, "vector_error", vec, bs);
+    check(PetscViewerHDF5PopGroup(v));
+    const auto nl = static_cast<PetscInt>(results.size());
+    const auto nm = static_cast<PetscInt>(modes);
+    check(PetscViewerHDF5WriteAttribute(v, spec_group, "levels", PETSC_INT, &nl));
+    check(PetscViewerHDF5WriteAttribute(v, spec_group, "modes", PETSC_INT, &nm));
+}
+
+std::vector<EigenResult> read_spectrum(declib::CheckpointFile& file)
+{
+    PetscViewer v = file.viewer();
+    const MPI_Comm comm = file.comm();
+    const PetscInt version = read_int_attr(v, group, "hodge_format_version");
+    if (version != results_format_version)
+        throw std::runtime_error("unsupported results format version " + std::to_string(version));
+    const auto nl = static_cast<std::size_t>(read_int_attr(v, spec_group, "levels"));
+    const auto nm = static_cast<std::size_t>(read_int_attr(v, spec_group, "modes"));
+    check(PetscViewerHDF5PushGroup(v, spec_group));
+    const auto level = read_int(v, comm, "level"), dofs = read_int(v, comm, "dofs"),
+               harmonic = read_int(v, comm, "harmonic"), zero = read_int(v, comm, "zero_modes"),
+               conv = read_int(v, comm, "converged"), its = read_int(v, comm, "iterations");
+    const auto h = read_real(v, comm, "h"), exact = read_real(v, comm, "exact"),
+               computed = read_real(v, comm, "computed"), sub = read_real(v, comm, "subspace_error"),
+               vec = read_real(v, comm, "vector_error");
+    check(PetscViewerHDF5PopGroup(v));
+    std::vector<EigenResult> out(nl);
+    for (std::size_t i = 0; i < nl; ++i) {
+        auto& r = out[i];
+        r.level = static_cast<int>(level.at(i));
+        r.dofs = dofs.at(i);
+        r.harmonic = static_cast<int>(harmonic.at(i));
+        r.zero_modes = static_cast<int>(zero.at(i));
+        r.converged = static_cast<int>(conv.at(i));
+        r.iterations = its.at(i);
+        r.h = h.at(i);
+        auto slice = [&](const std::vector<Real>& a) {
+            return std::vector<Real>(a.begin() + static_cast<std::ptrdiff_t>(i * nm),
+                                     a.begin() + static_cast<std::ptrdiff_t>((i + 1) * nm));
+        };
+        r.exact = slice(exact);
+        r.computed = slice(computed);
+        r.subspace_error = slice(sub);
+        r.vector_error = slice(vec);
     }
     return out;
 }
