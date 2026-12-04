@@ -1,0 +1,18 @@
+# Every form type in 1D on every boundary set, both formulations: 24 runs.
+base:
+  problem: source
+  dimension: 1
+  boundary_data: inhomogeneous
+  mesh: {cells: 16}
+  refinement: {levels: 3}
+vary:
+  degree: [0, 1]
+  orientation: [straight, twisted]
+  formulation: [primal, mixed]
+  boundary:
+    - {x: periodic}
+    - {x: essential}
+    - {x: natural}
+    - {x: {low: essential, high: natural}}
+exclude:
+  - {formulation: mixed, degree: 0}

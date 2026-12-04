@@ -430,14 +430,17 @@ and `hodge-flow plot` make the field figures.
 
 ### 5.1 Docs infrastructure
 
-- [ ] Sphinx + Doxygen/Breathe like DecLib, built in CI with warnings as
-      errors (done in step 2); deployed to GitHub Pages (to do).
-- [ ] Every public C++ class/function documented with Doxygen; Python
-      docstrings for `hodge_flow`.
-- [ ] Pages: installation (PETSc with Kokkos, SLEPc, MUMPS; DecLib),
-      quickstart, `hodge-cli` guide, `hodge-flow` guide, config reference
-      **generated from the JSON Schema** (so it can't drift), API reference,
-      worked examples with figures produced by real runs.
+- [x] Sphinx + Doxygen/Breathe like DecLib, built in CI with warnings as
+      errors; deployed to GitHub Pages from `main` (`.github/workflows/pages.yml`;
+      needs Settings > Pages > Source: GitHub Actions).
+- [x] Every public C++ class/function documented with Doxygen (the docs
+      build fails on an undocumented declaration); Python docstrings for
+      `hodge_flow`, rendered by autodoc (`docs/api/python.rst`).
+- [x] Pages: installation (PETSc with Kokkos, SLEPc, MUMPS; DecLib;
+      hodge-flow), quickstart, `hodge-cli` guide, `hodge-flow` guide, config
+      reference **generated from the JSON Schema** (so it can't drift), API
+      reference, worked examples with figures produced by real runs
+      (`docs/examples/make_figures.py`).
 
 ### 5.2 Theory document (`docs/theory/`)
 
@@ -462,8 +465,8 @@ and `hodge-flow plot` make the field figures.
 3. **Discrete implementation with DecLib** (filled in during steps 2 and 3;
    step 1 wrote cochains, mappings, boundary mechanisms and the table:
    `docs/theory/discrete.rst`)
-   - [ ] Cochains, primal/dual complexes, both grid mappings, the de Rham map.
-   - [ ] Diagonal Hodge star, extended dual cells, essential conditions as
+   - [x] Cochains, primal/dual complexes, both grid mappings, the de Rham map.
+   - [x] Diagonal Hodge star, extended dual cells, essential conditions as
          constrained dofs.
    - [x] Primal and mixed assemblies and why they coincide in DEC; when the
          mixed form is preferred (dense ⋆).
@@ -473,7 +476,8 @@ and `hodge-flow plot` make the field figures.
    - [x] Expected and observed convergence rates (source problem done in
          step 2, with the boundary-cell analysis), including the eigenvector
          superconvergence/exactness analysis (step 3).
-   - [ ] What changes for unstructured grids.
+   - [x] Point values (proxies) and the reconstructed-field error.
+   - [x] What changes for unstructured grids.
 
 ---
 

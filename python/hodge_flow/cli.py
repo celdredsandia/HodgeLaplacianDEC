@@ -51,16 +51,19 @@ def _load_valid(paths: list[Path]) -> list[dict]:
 
 
 def cmd_template(args) -> int:
+    """``hodge-flow template``: print the commented configuration template."""
     sys.stdout.write(cfg.template())
     return 0
 
 
 def cmd_schema(args) -> int:
+    """``hodge-flow schema``: print the JSON Schema, or with ``--rst`` its reference table."""
     sys.stdout.write(cfg.reference_rst() if args.rst else json.dumps(cfg.schema(), indent=2) + "\n")
     return 0
 
 
 def cmd_validate(args) -> int:
+    """``hodge-flow validate``: check configuration files; 1 if any is invalid."""
     bad = 0
     for p in _config_paths(args.configs):
         try:
@@ -80,12 +83,14 @@ def cmd_validate(args) -> int:
 
 
 def cmd_options(args) -> int:
+    """``hodge-flow options``: print the PETSc options a configuration becomes."""
     (c,) = _load_valid([Path(args.config)])
     print("\n".join(cfg.to_options(c)))
     return 0
 
 
 def cmd_generate(args) -> int:
+    """``hodge-flow generate``: expand a sweep into configuration files."""
     from . import sweep
 
     exp = sweep.expand(sweep.load(args.sweep))
@@ -106,6 +111,7 @@ def cmd_generate(args) -> int:
 
 
 def cmd_run(args) -> int:
+    """``hodge-flow run``: run configurations with hodge-cli; 1 if any run failed."""
     from . import run
 
     configs = _load_valid(_config_paths(args.configs))
@@ -135,6 +141,7 @@ def cmd_run(args) -> int:
 
 
 def cmd_collect(args) -> int:
+    """``hodge-flow collect``: summary tables, and optionally table and field plots, of a results folder."""
     from . import results
 
     if args.fields and not _need_post():
@@ -190,6 +197,7 @@ def _field_plots(runs, directory: Path, level, modes: int, fmt: str) -> int:
 
 
 def cmd_plot(args) -> int:
+    """``hodge-flow plot``: field plots of run folders through declib.post."""
     from . import results
 
     if not _need_post():
@@ -205,6 +213,7 @@ def cmd_plot(args) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
+    """The argument parser of the ``hodge-flow`` command."""
     p = argparse.ArgumentParser(prog="hodge-flow", description="Configurations, sweeps and batch runs for "
                                 "HodgeLaplacianDEC's hodge-cli.")
     p.add_argument("--version", action="version", version=f"hodge-flow {__version__}")
@@ -271,6 +280,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run ``hodge-flow`` with ``argv`` (default: the command line) and return its exit code."""
     args = parser().parse_args(argv)
     try:
         return args.func(args)

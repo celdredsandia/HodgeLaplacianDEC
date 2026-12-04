@@ -18,6 +18,8 @@ release = "0.1.0"
 version = "0.1"
 
 extensions = [
+    "sphinx.ext.autodoc",
+    "sphinx.ext.napoleon",
     "sphinx.ext.mathjax",
     "sphinx.ext.todo",
     "breathe",
@@ -25,7 +27,7 @@ extensions = [
 ]
 
 source_suffix = {".rst": "restructuredtext", ".md": "markdown"}
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "examples/figures/*.md"]
 myst_enable_extensions = ["dollarmath", "amsmath"]
 nitpicky = True
 # Breathe does not emit namespace targets for qualified names, and PETSc, MPI,
@@ -40,6 +42,9 @@ nitpick_ignore_regex = [
     ("cpp:identifier", r"(std|declib)::.*"),
     # DecLib types re-exported into namespace hodge by using-declarations.
     ("cpp:identifier", r"(Real|Scalar|Complex|Orientation|GridMapping)(::.*)?"),
+    # Standard-library and third-party Python types in hodge_flow signatures.
+    ("py:class", r"(numpy|pathlib|argparse|collections\.abc)\..*"),
+    ("py:func", r"declib\.post\..*"),
 ]
 # Each doxygenfile directive re-declares namespace hodge.
 suppress_warnings = ["duplicate_declaration.cpp"]
@@ -63,12 +68,26 @@ mathjax3_config = {
 DOCS_DIR = Path(__file__).resolve().parent
 DOXYGEN_XML = DOCS_DIR / "_build" / "doxygen" / "xml"
 
-if os.environ.get("HODGE_SKIP_DOXYGEN") != "1":
-    (DOCS_DIR / "_build" / "doxygen").mkdir(parents=True, exist_ok=True)
+def _run_doxygen(extra: str = "") -> None:
     try:
-        subprocess.run(["doxygen", "Doxyfile"], cwd=DOCS_DIR, check=True)
+        subprocess.run(["doxygen", "-"], cwd=DOCS_DIR, check=True,
+                       input=(DOCS_DIR / "Doxyfile").read_text() + extra, text=True)
     except FileNotFoundError as exc:
         raise RuntimeError("doxygen not found on PATH; it is required to build the API docs") from exc
+
+
+if os.environ.get("HODGE_SKIP_DOXYGEN") != "1":
+    (DOCS_DIR / "_build" / "doxygen").mkdir(parents=True, exist_ok=True)
+    _run_doxygen()
+    # Every public C++ entity must be documented: a second pass without
+    # EXTRACT_ALL reports the undocumented ones, and any report fails the build.
+    _check = DOCS_DIR / "_build" / "doxygen-check"
+    _check.mkdir(parents=True, exist_ok=True)
+    _run_doxygen(f"\nEXTRACT_ALL = NO\nOUTPUT_DIRECTORY = {_check}\n"
+                 f"WARN_LOGFILE = {_check / 'warnings.log'}\n")
+    _undocumented = (_check / "warnings.log").read_text().strip()
+    if _undocumented:
+        raise RuntimeError("undocumented C++ API (docs/Doxyfile with EXTRACT_ALL = NO):\n" + _undocumented)
 
 breathe_projects = {"HodgeLaplacianDEC": str(DOXYGEN_XML)}
 breathe_default_project = "HodgeLaplacianDEC"
@@ -82,6 +101,16 @@ breathe_show_include = False
 import sys
 
 sys.path.insert(0, str(DOCS_DIR.parent / "python"))
+
+# -- hodge_flow Python API (autodoc) ---------------------------------------------
+# Third-party modules are imported lazily inside functions or mocked here, so
+# the API pages build with Sphinx alone.
+autodoc_mock_imports = ["numpy", "h5py", "yaml", "jsonschema", "matplotlib", "pyvista", "declib"]
+autodoc_default_options = {"members": True, "member-order": "bysource"}
+autodoc_typehints = "description"
+autodoc_typehints_format = "short"
+napoleon_numpy_docstring = True
+napoleon_google_docstring = False
 from hodge_flow import config as _hodge_flow_config  # noqa: E402
 
 _generated = DOCS_DIR / "user-guide" / "_generated"

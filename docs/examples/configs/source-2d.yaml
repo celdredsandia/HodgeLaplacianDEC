@@ -1,0 +1,15 @@
+# A twisted 1-form (a flux) in 2D: essential on the left face, natural on the
+# right, periodic in y, with nonzero data in every boundary trace.
+name: source-2d
+problem: source
+dimension: 2
+degree: 1
+orientation: twisted
+formulation: mixed
+mesh:
+  cells: [16, 16]
+boundary:
+  x: {low: essential, high: natural}
+  y: periodic
+boundary_data: inhomogeneous
+refinement: {levels: 4}

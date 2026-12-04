@@ -1,12 +1,12 @@
 Discretization with DecLib
 ==========================
 
-.. note::
-
-   This section grows with the code. It covers cochains, the grid mappings,
-   the boundary conditions and their data, the primal and mixed assemblies,
-   harmonic forms and the observed convergence of the source problem. The
-   eigensolver set-up is added in step 3.
+This chapter describes how HodgeLaplacianDEC discretizes the problems of
+:doc:`forms` with DecLib: cochains and the two grid mappings, the de Rham map
+and the diagonal Hodge star, the boundary mechanisms and their data, the
+primal and mixed assemblies, harmonic forms, point values for plots and field
+errors, the observed convergence of the source problem, the eigenproblem, and
+what changes on unstructured grids.
 
 Cochains and grid mappings
 --------------------------
@@ -30,6 +30,40 @@ star is a pointwise scaling by the ratio of cell measures, and :math:`d` is
 the (signed) incidence matrix of the hosting complex. Both mappings are
 supported throughout HodgeLaplacianDEC and covered by the tests.
 
+The de Rham map and the exterior derivative
+   :math:`R\omega` collects the integrals of :math:`\omega` over the
+   :math:`k`-cells; DecLib computes them by Gauss quadrature on each cell
+   (``FormSpace::from_function``, exact for polynomials of degree 4 by
+   default), whose error is far below the second-order discretization
+   error. The discrete
+   :math:`d` is the coboundary: the value of :math:`d\alpha` on a
+   :math:`(k+1)`-cell is the signed sum of the values of :math:`\alpha` on
+   its faces. By Stokes' theorem :math:`d R = R d` exactly, so :math:`d`
+   introduces no discretization error, and :math:`d d = 0` holds to
+   round-off on both complexes. All the approximation is in the Hodge star.
+
+The diagonal Hodge star
+   The star maps a primal :math:`k`-cochain to a dual :math:`(n-k)`-cochain
+   cell by cell,
+
+   .. math::
+
+      (\star_h \alpha)_{\star\sigma} = \frac{|\star\sigma|}{|\sigma|}\, \alpha_\sigma ,
+
+   where :math:`|\cdot|` is the length, area or volume and the sign comes
+   from the pairing of the inner orientation of :math:`\sigma` with the
+   outer orientation of :math:`\star\sigma`. The star of a dual cochain
+   is the reciprocal scaling, with the sign that makes
+   :math:`\star\star = (-1)^{k(n-k)}`. It is exact for a form that is constant over the
+   two cells, and second order on uniform grids, where the centres of
+   :math:`\sigma` and :math:`\star\sigma` coincide. On a bounded axis the
+   dual cells that cross the boundary are cut by it: half cells next to a
+   face, quarter (and eighth) cells at edges and corners. Their measures are
+   the cut ones, which is where the boundary-cell effects in `Observed
+   convergence`_ come from. The weights :math:`|\star\sigma|/|\sigma|` are
+   also the discrete :math:`L^2` inner product (`Primal and mixed
+   assembly`_).
+
 The discrete Hodge Laplacian is :math:`\Delta = d\delta + \delta d` with
 :math:`\delta = (-1)^{n(k+1)+1}\star^{-1} d \star` (``declib::hodge_laplacian``).
 The tests check that it agrees with the exact Laplacian of the manufactured
@@ -46,7 +80,11 @@ freedom on the boundary; the extended cells hold its boundary values
 :math:`d` reads them, so the discrete Stokes theorem holds with boundary
 terms. A form hosted on the primal complex has values on boundary cells,
 which can be constrained (``FormSpace::with_essential`` and
-``apply_essential``).
+``apply_essential``). Constrained values are degrees of freedom with known
+values: the solvers eliminate them, moving their contribution to the
+right-hand side, and work on the free ones only (the eigensolver restricts
+its matrices to the free dofs, so the constraints add no spurious
+eigenvalues).
 
 What each mechanism imposes
    Applying :math:`\Delta` to a form hosted on the **dual** complex reads its
@@ -220,6 +258,29 @@ space. The Krylov solvers then find the solution orthogonal to it, and the
 harmonic part is set to that of the exact solution before errors are
 measured.
 
+Point values and field errors
+-----------------------------
+
+Cochains are integrals, so plots and pointwise comparisons need point values.
+DecLib's ``ProxyReconstruction`` (and ``declib.post.proxy``, its NumPy twin)
+evaluates the cubical Whitney form of a cochain at the cell centres: each
+value divided by its cell's measure, averaged over the :math:`2^{n-k}` cells
+of the stratum around the centre. It returns the :math:`\binom{n}{k}`
+components in the basis :math:`dx^I`, or for 1-forms and
+:math:`(n-1)`-forms the vector proxy (:math:`u` of :math:`u^\flat`, or
+:math:`F` of :math:`i_F\,\mathrm{vol}`); HodgeLaplacianDEC reads 1-forms in 2D
+as :math:`u^\flat` and everything else by components, as the manufactured
+solutions do. The reconstruction is exact for constant fields and second
+order on uniform grids, first order in a layer next to a non-periodic
+boundary.
+
+The results file holds the exact solved form at the cell centres
+(``exact_field_<j>``), and ``hodge-flow collect`` measures the relative error
+of the reconstructed solution against it, in the cell-volume weighted
+:math:`L^2` norm and the max norm. It combines the discretization error and
+the reconstruction error, and converges at order 2 like the cochain errors
+(:doc:`../examples/index`).
+
 Observed convergence
 --------------------
 
@@ -370,3 +431,52 @@ Observed convergence
    :math:`8 \cdot 10^{-10}` in 2D and :math:`10^{-8}` in 3D (on
    :math:`6^3` cells). The tests assert eigenvalue rates above 1.8 (observed
    1.91 to 2.00) and angles and eigenvector errors below :math:`10^{-5}`.
+
+Unstructured grids
+------------------
+
+DecLib's unstructured backend (DMPlex) is planned. HodgeLaplacianDEC keeps the
+structured grid out of its generic layers: only ``StagBoxMeshFactory`` knows
+about ``DMStag``. Everything else (``ProblemSpec``, the boundary-condition
+plan, assembly, both solvers, errors and the workflow) goes through
+``DiscreteManifold``, ``FormSpace`` and ``LinearOperator``. This is what is
+expected to change:
+
+Meshes and boundaries
+   A ``PlexMeshFactory`` reads or generates simplicial or mixed meshes and
+   names boundary parts with labels (``BoundaryRegion::label``) instead of
+   box faces. Per-face conditions become per-label conditions; the
+   mechanisms themselves (essential dofs on primal-hosted forms, extended
+   dual cells on dual-hosted ones, the :math:`\star` swap) do not depend on
+   the grid.
+The Hodge star
+   On a well-centred (for example Delaunay) mesh the diagonal circumcentric
+   star still exists, but its accuracy depends on mesh quality and is
+   generally lower than on uniform boxes. A Galerkin (Whitney) star is
+   accurate on any mesh but not diagonal, so :math:`\star^{-1}` and the
+   eliminated primal operator :math:`W_k D P W_{k-1}^{-1} P D^T W_k` become
+   dense. The mixed formulation, which needs :math:`W_{k-1}` but never its
+   inverse, is then the one to use, for the source problem and the
+   eigenproblem alike. The mixed eigensolver's symmetric form
+   :math:`W_k^{1/2} T_u W_k^{-1/2}` needs a factor of a non-diagonal
+   :math:`W_k` (Cholesky instead of a square root) or a generalized problem
+   in the :math:`W_k` inner product.
+Harmonic forms
+   The constant forms :math:`dx^A` span the harmonic forms only on boxes. On
+   general domains the kernel has to be computed (the zero eigenpairs of the
+   discrete operator, or a cohomology basis from the complex), and its
+   dimension checked against the Betti numbers of the domain relative to
+   the essential boundary.
+Reference solutions
+   The trigonometric manufactured solutions and the separable box spectra
+   are box-specific. Manufactured solutions remain possible on any domain if
+   the boundary data are computed from the exact solution, and reference
+   spectra exist for discs and balls (zeros of Bessel functions); otherwise
+   convergence is measured against a refined solution.
+Point values, output and plots
+   ``ProxyReconstruction`` and ``declib.post`` handle uniform grids only;
+   Whitney interpolation on simplices and unstructured XDMF/VTK output and
+   readers are needed for field errors and plots.
+
+A test that builds the generic layers against a mock mesh factory would keep
+the structured backend from leaking into them.

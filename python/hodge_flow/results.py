@@ -40,10 +40,12 @@ class Results:
 
     @property
     def problem(self) -> str:
+        """``source`` or ``eigen``."""
         return self.attrs["problem"]
 
     @property
     def levels(self) -> int:
+        """Number of refinement levels in the table."""
         return len(self.table["h"])
 
 

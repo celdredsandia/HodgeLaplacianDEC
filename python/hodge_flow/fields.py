@@ -150,7 +150,10 @@ def _range(dp, forms, vector: bool, kind: str):
         return 0.0, 1.0
     if vector:
         lo = 0.0
-    return (lo, hi) if hi > lo else (lo - 1.0, hi + 1.0)
+    scale = max(abs(lo), abs(hi), 1e-300)
+    if hi - lo <= 1e-8 * scale:  # a constant field: centre it instead of colouring round-off
+        return (lo - 0.5 * scale, hi + 0.5 * scale) if not vector else (0.0, 2 * hi if hi > 0 else 1.0)
+    return lo, hi
 
 
 def _signed(dp, f, kind: str):
@@ -163,7 +166,7 @@ def _signed(dp, f, kind: str):
 
 
 def _draw_2d(dp, f, ax, title: str, kind: str, limits=None, cmap: str = "viridis"):
-    vmin, vmax = limits if limits else (None, None)
+    vmin, vmax = limits if limits else _range(dp, [f], _is_vector(f.dim, f.degree), kind)
     if _is_vector(f.dim, f.degree):
         dp.plot_vector_2d(f, kind=kind, style="magnitude", arrows=True, ax=ax, vmin=vmin, vmax=vmax, cmap=cmap)
     else:
