@@ -48,6 +48,29 @@ struct ExactMode {
 [[nodiscard]] std::vector<ExactMode> exact_modes(const std::vector<Real>& lengths, const std::vector<AxisBC>& boundary,
                                                  int degree, int count);
 
+/**
+ * @brief The lowest exact eigenpairs of the weighted Laplacian with constant scalar weights.
+ *
+ * With constant weights \f$L_w = \frac{w_{k+1}}{w_k}\delta d + \frac{w_k}{w_{k-1}} d\delta\f$,
+ * so each eigenspace of \f$\Delta\f$ at \f$\lambda > 0\f$ splits into its
+ * exact part (\f$d\delta f/\lambda\f$ of its eigenforms \f$f\f$), with
+ * eigenvalue \f$\lambda w_k/w_{k-1}\f$, and its coexact part
+ * (\f$\delta d f/\lambda\f$), with eigenvalue \f$\lambda w_{k+1}/w_k\f$.
+ * Zero modes stay. Independent forms of each part are picked by sampling
+ * them at random points. As exact_modes(), whole eigenspaces.
+ *
+ * @param lengths Box extent per axis.
+ * @param boundary Per-axis conditions on the form.
+ * @param degree \f$k\f$.
+ * @param count Number of modes wanted.
+ * @param w_lower \f$w_{k-1}\f$ (ignored for \f$k = 0\f$).
+ * @param w_mass \f$w_k\f$.
+ * @param w_upper \f$w_{k+1}\f$ (ignored for \f$k = n\f$).
+ */
+[[nodiscard]] std::vector<ExactMode> weighted_exact_modes(const std::vector<Real>& lengths,
+                                                          const std::vector<AxisBC>& boundary, int degree, int count,
+                                                          Real w_lower, Real w_mass, Real w_upper);
+
 /// @brief Index ranges [first, last) of the eigenspaces of @p modes (equal eigenvalues, relative tolerance 1e-10).
 [[nodiscard]] std::vector<std::pair<int, int>> eigenspaces(const std::vector<Real>& lambdas);
 

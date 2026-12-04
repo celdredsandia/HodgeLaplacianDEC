@@ -130,6 +130,7 @@ private:
     struct Entry {
         PhysicalCoefficient coef;          // straight-slot coefficient (1 or n components)
         int power = 1;                     // effective power in the solved frame
+        int straight_power = 1;            // power in the straight slot table (-1: in series along the twisted member)
         bool complement = false;           // twisted solved form: component mask A <-> straight A^c
         declib::FieldKind reading = declib::FieldKind::OneForm;
         std::string name;

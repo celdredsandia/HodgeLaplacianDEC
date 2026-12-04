@@ -448,3 +448,164 @@ TEST(Coefficient, ConvergenceMatrix)
                         }
                     }
 }
+
+// ---------------------------------------------------------------- eigenproblems
+
+namespace {
+
+ProblemSpec weighted_eigen_spec(int n, int k, Orientation o, const std::vector<AxisBC>& bc, PetscInt cells,
+                                Formulation f = Formulation::Primal)
+{
+    ProblemSpec s = test::make_spec(n, k, o, GridMapping::straight_on_primal(), bc, cells);
+    s.problem = ProblemKind::Eigen;
+    s.formulation = f;
+    s.eigen_count = 6;
+    s.levels = 2;
+    return s;
+}
+
+// Constant weights 2, 3, 7 in the slots of the problem (lower, mass, upper).
+void set_constant(ProblemSpec& s)
+{
+    const int ks = s.orientation == Orientation::Straight ? s.degree : s.dimension - s.degree;
+    s.coefficients = {};
+    s.coefficients.physics = physics_for(s.dimension, ks);
+    const SlotTable t = physical_slots(s.coefficients.physics, s.dimension, ks);
+    const Real vals[3] = {2, 3, 7};
+    int i = 0;
+    for (const auto* slot : {&t.lower, &t.mass, &t.upper}) {
+        ++i;
+        if (!*slot) continue;
+        CoefficientSpec c;
+        c.value = vals[i - 1];
+        s.coefficients.by_name[(*slot)->name] = {c};
+    }
+}
+
+} // namespace
+
+// The split spectrum of constant weights: unit weights give the box
+// spectrum, and every mode is an eigenform of L_w.
+TEST(CoefficientEigen, WeightedExactModes)
+{
+    std::mt19937 gen(3);
+    std::uniform_real_distribution<Real> U(0, 1);
+    for (int n = 1; n <= 3; ++n)
+        for (const auto& c : boundary_sets(n))
+            for (int k = 0; k <= n; ++k) {
+                SCOPED_TRACE("n=" + std::to_string(n) + " k=" + std::to_string(k) + " " + c.name);
+                const std::vector<Real> L(static_cast<std::size_t>(n), 1.0);
+                const auto a = exact_modes(L, c.bc, k, 8);
+                const auto b = weighted_exact_modes(L, c.bc, k, 8, 1, 1, 1);
+                ASSERT_EQ(a.size(), b.size());
+                for (std::size_t i = 0; i < a.size(); ++i) EXPECT_NEAR(a[i].lambda, b[i].lambda, 1e-10 * (1 + a[i].lambda));
+                ProblemSpec s = test::make_spec(n, k, Orientation::Straight, GridMapping::straight_on_primal(), c.bc);
+                set_constant(s);
+                s.validate();
+                const auto W = std::make_shared<const Weights>(Weights::build(s, declib::FormType{k, Orientation::Straight}));
+                const auto m = weighted_exact_modes(L, c.bc, k, 8, W->constant_value(k - 1), W->constant_value(k),
+                                                    W->constant_value(k + 1));
+                EXPECT_GE(m.size(), 8u);
+                for (const auto& mode : m) {
+                    const WeightedExact we(mode.form, W);
+                    const std::array<Real, 3> x{U(gen), U(gen), U(gen)};
+                    const auto lu = eval(we.laplacian(), n, k, x);
+                    const auto u = eval(mode.form.function(), n, k, x);
+                    for (std::size_t i = 0; i < u.size(); ++i)
+                        EXPECT_NEAR(lu[i], mode.lambda * u[i], 1e-9 * (1 + mode.lambda));
+                }
+            }
+}
+
+// Constant weights against the split exact spectrum: Betti zero modes, order 2.
+TEST(CoefficientEigen, ConstantWeights)
+{
+#ifndef HODGE_HAVE_SLEPC
+    GTEST_SKIP() << "built without SLEPc";
+#endif
+    for (int n = 1; n <= 3; ++n)
+        for (const auto& c : boundary_sets(n))
+            for (int k = 0; k <= n; ++k)
+                for (auto o : test::orientations())
+                    for (auto f : {Formulation::Primal, Formulation::Mixed}) {
+                        if (f == Formulation::Mixed && (k == 0 || n == 3)) continue;
+                        if (n == 3 && std::string(c.name) != "periodic" && std::string(c.name) != "mixed") continue;
+                        ProblemSpec s = weighted_eigen_spec(n, k, o, c.bc, n == 3 ? 6 : 16, f);
+                        set_constant(s);
+                        s.validate();
+                        SCOPED_TRACE(test::label(s));
+                        const auto r = eigen_study(s, PETSC_COMM_WORLD);
+                        Real worst_rate = 10, worst_err = 0, worst_sub = 0, worst_sub_rate = 10;
+                        for (const auto& x : r) {
+                            EXPECT_EQ(x.zero_modes, x.harmonic);
+                            EXPECT_GE(x.converged, static_cast<int>(x.exact.size()));
+                            for (std::size_t i = 0; i < x.exact.size(); ++i) {
+                                worst_err = std::max(worst_err, x.eigenvalue_error(i));
+                                worst_sub = std::max(worst_sub, x.subspace_error[i]);
+                            }
+                        }
+                        for (std::size_t i = 0; i < r[0].exact.size(); ++i) {
+                            if (r[0].exact[i] > 0) worst_rate = std::min(worst_rate, eigen_rates(r, i)[0]);
+                            // Eigenspaces that mix components converge at order 2; the rest are exact.
+                            if (r[0].subspace_error[i] > 1e-8)
+                                worst_sub_rate = std::min(
+                                    worst_sub_rate, eigen_rates(r, i, &EigenResult::subspace_error)[0]);
+                        }
+                        PetscPrintf(PETSC_COMM_WORLD,
+                                    "  %-9s n=%d k=%d %-8s %-6s betti %d modes %zu  max rel err %.2e  min rate %.2f  "
+                                    "subspace %.1e (rate %.2f)\n",
+                                    c.name, n, k, to_string(o).c_str(), to_string(f).c_str(), r[0].harmonic,
+                                    r[0].exact.size(), (double)worst_err, (double)worst_rate, (double)worst_sub,
+                                    (double)worst_sub_rate);
+                        EXPECT_GT(worst_rate, 1.8);
+                        EXPECT_GT(worst_sub_rate, 1.8);
+                        EXPECT_LT(worst_err, 0.3);
+                    }
+}
+
+// Variable weights: no exact spectrum; each level against the next
+// (self-convergence), smooth and layered coefficients, Betti zero modes.
+TEST(CoefficientEigen, VariableWeightsSelfConverge)
+{
+#ifndef HODGE_HAVE_SLEPC
+    GTEST_SKIP() << "built without SLEPc";
+#endif
+    for (int n = 1; n <= 2; ++n)
+        for (const auto& c : boundary_sets(n))
+            for (int k = 0; k <= n; ++k)
+                for (auto o : test::orientations())
+                    for (const char* kind : {"trig", "layers"}) {
+                        // Self-convergence needs finer grids than exact references: the
+                        // rates are measured between 32/64/128 (2D) and 64/128/256 (1D) cells,
+                        // where near-degenerate eigenvalues have separated.
+                        ProblemSpec s = weighted_eigen_spec(n, k, o, c.bc, n == 1 ? 32 : 16);
+                        s.levels = 4;
+                        const int ks = o == Orientation::Straight ? k : n - k;
+                        if (std::string(kind) == "trig") {
+                            set_smooth(s, physics_for(n, ks), n >= 2);
+                        } else {
+                            s.coefficients = {};
+                            s.coefficients.physics = physics_for(n, ks);
+                            int seed = 0;
+                            for (const auto& name : allowed_names(s.coefficients.physics, n, k, o)) {
+                                const std::string v = seed++ % 2 ? "1,4" : "5,1";
+                                s.coefficients.by_name[name] = {
+                                    CoefficientSpec::parse("layers:" + std::to_string(n - 1) + ":0.5:" + v)};
+                            }
+                        }
+                        s.validate();
+                        SCOPED_TRACE(test::label(s));
+                        const auto r = eigen_study(s, PETSC_COMM_WORLD);
+                        ASSERT_EQ(r.size(), 4u);
+                        for (const auto& x : r) EXPECT_EQ(x.zero_modes, x.harmonic);
+                        EXPECT_FALSE(has_references(r.back()));
+                        // Rate of |lambda_j - lambda_{j+1}| between the two finest pairs.
+                        const std::vector<EigenResult> pair(r.begin() + 1, r.end() - 1);
+                        Real worst = 10;
+                        for (std::size_t i = 0; i < pair[0].exact.size(); ++i)
+                            if (pair[0].exact[i] > 0) worst = std::min(worst, eigen_rates(pair, i)[0]);
+                        PetscPrintf(PETSC_COMM_WORLD, "  %-9s n=%d k=%d %-8s %-6s betti %d  min rate %.2f\n", c.name, n,
+                                    k, to_string(o).c_str(), kind, r[0].harmonic, (double)worst);
+                        EXPECT_GT(worst, 1.8);
+                    }
+}

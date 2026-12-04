@@ -220,7 +220,11 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
     }
     if (P->V_high) P->w_high = inner_product_weights(*P->V_high, mat[k + 1]);
 
-    P->source.emplace(P->V0->from_function(we.laplacian(), w.field_kind()));
+    // Non-smooth weights (layers, box, checkpoint) have no manufactured
+    // forcing or weighted boundary data: such problems are eigen problems,
+    // whose data are homogeneous, so those parts stay zero.
+    const bool data = P->weights->smooth();
+    P->source.emplace(data ? P->V0->from_function(we.laplacian(), w.field_kind()) : P->V0->zeros());
     P->solution.emplace(P->V0->from_function(w.function(), w.field_kind()));
 
     // Boundary data that the operators read from boundary cells.
@@ -229,7 +233,7 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
         implicit_natural = implicit_natural || f.mechanism == Mechanism::ImplicitNatural;
         dual_cells = dual_cells || f.mechanism == Mechanism::DualBoundaryCells;
     }
-    if (implicit_natural && k > 0) {
+    if (data && implicit_natural && k > 0) {
         // tr *(w_k u) on the boundary cells of *_w u.
         const auto star = declib::HodgeStar::create(P->V0);
         const auto su = we.star();
@@ -239,7 +243,7 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
                 z.set_boundary_values(f.region, su, we.field_kind(n - k));
         P->a_sigma.emplace(affine_codifferential(z, n, k, mat[k - 1]));
     }
-    if (implicit_natural && k < n) {
+    if (data && implicit_natural && k < n) {
         // tr *(w_{k+1} du) on the boundary cells of *_w du.
         const auto star = declib::HodgeStar::create(P->V_high);
         const auto sdu = we.star_d();
@@ -257,7 +261,7 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
                 lift.set_boundary_values(f.region, w.function(), w.field_kind());
         P->a_du.emplace((*declib::ExteriorDerivative::create(P->V0))(lift));
     }
-    if (k > 0) {
+    if (data && k > 0) {
         // tr delta u: on the (k-1)-dofs of essential regions, or on the
         // extended dual boundary cells of sigma.
         const auto dw = we.codifferential();

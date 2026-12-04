@@ -419,6 +419,7 @@ Weights Weights::build(const ProblemSpec& spec, const declib::FormType& solved)
         Entry e;
         e.coef = c->second;
         e.power = straight ? it->second.power : -it->second.power;
+        e.straight_power = it->second.power;
         e.complement = !straight;
         e.reading = it->second.reading.value_or(declib::FieldKind::OneForm);
         e.name = it->second.name;
@@ -490,6 +491,10 @@ declib::MaterialSet Weights::materials(const declib::DiscreteManifold& M) const
         declib::Material::Options opt;
         opt.average = average_;
         opt.reading = e.reading;
+        // A coefficient that enters through its reciprocal maps the twisted
+        // intensity to the straight flux: layered averages in series along
+        // the twisted member.
+        opt.series = e.straight_power > 0 ? declib::MaterialSeries::Straight : declib::MaterialSeries::Twisted;
         declib::MaterialPtr m;
         const int nc = static_cast<int>(e.coef.size());
         bool all_constant = true, any_trig = false, any_cells = false;

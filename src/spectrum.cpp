@@ -1,8 +1,11 @@
 #include "hodge/spectrum.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
+#include <random>
 
 #include "hodge/form_basis.hpp"
 
@@ -102,6 +105,90 @@ std::vector<ExactMode> exact_modes(const std::vector<Real>& lengths, const std::
     while (end < all.size() && same(all[end].lambda, all[count - 1].lambda)) ++end;
     all.resize(end);
     return all;
+}
+
+std::vector<ExactMode> weighted_exact_modes(const std::vector<Real>& lengths, const std::vector<AxisBC>& boundary,
+                                            int degree, int count, Real w_lower, Real w_mass, Real w_upper)
+{
+    const int n = static_cast<int>(lengths.size());
+    const int k = degree;
+    const Real se = w_mass / w_lower, sc = w_upper / w_mass;
+    Real smin = std::numeric_limits<Real>::max();
+    if (k > 0) smin = std::min(smin, se);
+    if (k < n) smin = std::min(smin, sc);
+    // Sample points for the independence test (fixed, so every rank agrees).
+    std::mt19937 gen(12345);
+    std::vector<Real> L(lengths);
+    std::vector<std::array<Real, 3>> pts(24);
+    for (auto& x : pts)
+        for (int a = 0; a < n; ++a) x[static_cast<std::size_t>(a)] = std::uniform_real_distribution<Real>(0, L[static_cast<std::size_t>(a)])(gen);
+    const std::size_t nc = static_cast<std::size_t>(binomial(n, k));
+    auto samples = [&](const ManufacturedForm& f) {
+        std::vector<Real> v(pts.size() * nc);
+        std::vector<Scalar> c(nc);
+        for (std::size_t p = 0; p < pts.size(); ++p) {
+            f.evaluate(pts[p].data(), c.data());
+            for (std::size_t i = 0; i < nc; ++i) v[p * nc + i] = PetscRealPart(c[i]);
+        }
+        return v;
+    };
+    // Keep the forms of @p fs that are independent (Gram-Schmidt on samples).
+    auto independent = [&](const std::vector<ManufacturedForm>& fs) {
+        std::vector<std::vector<Real>> basis;
+        std::vector<ManufacturedForm> out;
+        for (const auto& f : fs) {
+            std::vector<Real> v = samples(f);
+            Real n0 = 0;
+            for (Real x : v) n0 += x * x;
+            if (n0 == 0) continue;
+            for (const auto& b : basis) {
+                Real d = 0;
+                for (std::size_t i = 0; i < v.size(); ++i) d += v[i] * b[i];
+                for (std::size_t i = 0; i < v.size(); ++i) v[i] -= d * b[i];
+            }
+            Real n1 = 0;
+            for (Real x : v) n1 += x * x;
+            if (n1 <= 1e-16 * n0) continue;
+            for (Real& x : v) x /= std::sqrt(n1);
+            basis.push_back(std::move(v));
+            out.push_back(f);
+        }
+        return out;
+    };
+    for (int c = count;; c *= 2) {
+        const auto modes = exact_modes(lengths, boundary, k, c);
+        const Real top = modes.back().lambda;
+        std::vector<ExactMode> cand;
+        const std::vector<Real> lambdas = [&] {
+            std::vector<Real> l;
+            for (const auto& m : modes) l.push_back(m.lambda);
+            return l;
+        }();
+        for (auto [first, last] : eigenspaces(lambdas)) {
+            const Real lambda = lambdas[static_cast<std::size_t>(first)];
+            if (lambda <= 1e-12) {
+                for (int i = first; i < last; ++i) cand.push_back(modes[static_cast<std::size_t>(i)]);
+                continue;
+            }
+            std::vector<ManufacturedForm> ex, co;
+            for (int i = first; i < last; ++i) {
+                const auto& f = modes[static_cast<std::size_t>(i)].form;
+                if (k > 0) ex.push_back(f.codifferential().d().combine(1 / lambda, ManufacturedForm(n, k), 0));
+                if (k < n) co.push_back(f.d().codifferential().combine(1 / lambda, ManufacturedForm(n, k), 0));
+            }
+            for (auto& f : independent(ex)) cand.push_back(ExactMode{lambda * se, std::move(f)});
+            for (auto& f : independent(co)) cand.push_back(ExactMode{lambda * sc, std::move(f)});
+        }
+        std::stable_sort(cand.begin(), cand.end(), [](const ExactMode& a, const ExactMode& b) { return a.lambda < b.lambda; });
+        // Complete below top * smin: higher unweighted eigenspaces scale above it.
+        const Real bound = top * smin * (1 + 1e-12);
+        std::size_t end = static_cast<std::size_t>(count);
+        if (cand.size() < end || cand[end - 1].lambda > bound) continue;
+        while (end < cand.size() && same(cand[end].lambda, cand[end - 1].lambda)) ++end;
+        if (cand[end - 1].lambda > bound) continue;
+        cand.resize(end);
+        return cand;
+    }
 }
 
 std::vector<std::pair<int, int>> eigenspaces(const std::vector<Real>& lambdas)
