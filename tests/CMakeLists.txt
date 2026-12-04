@@ -21,6 +21,7 @@ add_executable(hodge_tests
   test_source.cpp
   test_output.cpp
   test_eigen.cpp
+  test_mesh_factory.cpp
 )
 target_link_libraries(hodge_tests PRIVATE Hodge::hodge GTest::gtest)
 
@@ -89,6 +90,10 @@ if(Python3_FOUND)
                    "(needs pytest, pyyaml, jsonschema, h5py, numpy and matplotlib)")
   endif()
 endif()
+
+# Only the mesh factory may know about the structured backend (AGENTS.md).
+add_test(NAME generic_layers_backend_free
+         COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/check_backend_free.cmake)
 
 add_test(NAME docs_bc_table_in_sync
          COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hodge-cli> -DREF=${PROJECT_SOURCE_DIR}/docs/theory/bc-table.md

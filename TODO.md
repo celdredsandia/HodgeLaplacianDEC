@@ -489,8 +489,14 @@ Only these pieces should need new implementations:
 
 Everything else (`ProblemSpec`, `BCTranslator`, assembly, solvers, errors,
 convergence, workflow) works through `DiscreteManifold`, `FormSpace` and
-`LinearOperator` only. Add a test that builds the generic layers against a mock
-mesh factory to keep that boundary honest.
+`LinearOperator` only.
+
+- [x] Tests that keep that boundary honest: the generic layers run on a mock
+      mesh factory (label-style part names, no axes, scrambled order, its own
+      mesh size) and match the structured factory (`tests/test_mesh_factory.cpp`);
+      CTest `generic_layers_backend_free` fails if anything but the mesh
+      factory names `declib::stag`. `DiscreteProblem::build` and
+      `solve_eigen` take a `MeshFactory`.
 
 ---
 
