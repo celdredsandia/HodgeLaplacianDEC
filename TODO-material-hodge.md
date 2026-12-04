@@ -19,7 +19,8 @@ this is where the project's plans live (`TODO.md`). The DecLib half
 starts, DecLib's own `TODO.md` gets an item pointing here (DecLib's
 `AGENTS.md` asks for that in the same PR).
 
-Status: plan only, waiting for Chris's review. Open questions are at the end.
+Status: plan only. Chris answered the open questions on 2026-12-04; the
+answers are under "Decisions" at the end and are folded into the steps.
 
 ---
 
@@ -42,9 +43,11 @@ and the weighted Hodge Laplacian on k-forms is
     L_w u = δ_w d u + d δ_w u
           = w_k^{-1} δ(w_{k+1} du) + d( w_{k-1}^{-1} δ(w_k u) ).
 
-Only the three weights w_{k-1}, w_k, w_{k+1} enter a k-form problem; this
-plan calls them **lower**, **mass** and **upper** in configs and the API of
-the solver (unused ones are rejected for k = 0 and k = n).
+Only the three weights w_{k-1}, w_k, w_{k+1} enter a k-form problem. The
+C++ code calls them **lower**, **mass** and **upper** internally; users never
+see those names. Configs, the CLI and output use **physical names per
+proxy** (0.6), which map onto the slots, with reciprocals where the physics
+asks for them (permeability μ enters as 1/μ).
 
 Problems:
 
@@ -124,6 +127,28 @@ mappings give the same w̄ for the same pair.
 The extended dual boundary cells (natural data) get a boundary material star
 sampled on the codimension-1 boundary diamond, the same way.
 
+**Diagonal tensors.** On an orthogonal grid a diagonal tensor
+K = diag(K_1, ..., K_n) still gives a diagonal star. A tensor acts on the
+vector proxy, so it only makes sense on the weight of a degree-1 slot
+(1-forms, proxy tangent to the edge) or a degree-(n−1) slot ((n−1)-forms,
+proxy normal to the face):
+
+- 1-form reading: the pair's weight is K_i averaged, i the axis of the edge
+  that holds the 1-form;
+- (n−1)-form reading: K_i with i the face normal (the axis of its dual edge);
+- inverse tensors (1/μ) are taken componentwise, so ⋆_K^{-1} = ⋆_{K^{-1}}
+  exactly.
+
+In 2D the two readings are both degree 1 and give different stars (K_x vs
+K_y on an x-edge), the same ambiguity as DecLib's `FieldKind::OneForm` vs
+`NMinusOneForm`, so a tensor Material carries that reading explicitly
+(the solver infers it from the physics, 0.6). Tensors on degree-0 and
+degree-n slots are rejected (a scalar is required). Each component is
+averaged with the chosen `CoefficientAverage`. In the continuum the
+weighted problem with a tensor uses the tensor inner product on the
+1-form or (n−1)-form proxy; manufactured forcing (M4) handles it
+componentwise.
+
 ### 0.4 Twisted forms and the star conjugation
 
 The existing solver uses that twisted k is the star conjugate of straight
@@ -149,6 +174,28 @@ with v = ⋆_w u. This is checked by a weighted version of
   in max for fluxes; record, use as a reason for the default.
 - Misaligned interfaces: order 1. Not part of the CTest rate assertions.
 
+### 0.6 Physical names per proxy
+
+Each config names a `physics` (`diffusion` or `electromagnetics`), and the
+schema allows only that physics' coefficient names for the (n, k,
+orientation) of the run. A twisted k-form uses the names of its star
+conjugate, straight n−k (0.4), so both orientations of one problem share
+names. Proposed table (the theory docs carry the exact, sign-checked
+version):
+
+| physics | straight k | lower (k−1) | mass (k) | upper (k+1) | tensor allowed |
+|---|---|---|---|---|---|
+| diffusion | 0 | – | `density` ρ | `conductivity` κ | κ |
+| diffusion | n−1 (flux) | `gauge` g | 1/`conductivity` | 1/`density` | κ |
+| diffusion | n | 1/`conductivity` | 1/`density` | – | κ |
+| electromagnetics | 1 | `gauge` g | `permittivity` ε | 1/`permeability` | ε, μ |
+| electromagnetics | n−1 (3D) | `gauge` g | 1/`permeability` | – (div part, 1) | μ |
+| electromagnetics | 0 (potential) | – | `permittivity` ε (scalar) | – | – |
+
+In 2D, k = 1 is both rows "1" and "n−1": the physics key picks the reading
+(electromagnetics → 1-form, diffusion → flux). Missing names default to 1.
+`gauge` and `density` are always scalar.
+
 ---
 
 ## Step M1 (DecLib): `Material` and the material diagonal star
@@ -169,6 +216,11 @@ Branch and PR in DecLib.
     (sample check).
   - The constant material (`Material::constant(G, c)`), so callers do not
     special-case "no material".
+  - Diagonal tensors (0.3): `Material::from_function` and `from_cells`
+    accept n components plus a `TensorReading` (`OneForm` or
+    `NMinusOneForm`, reusing `FieldKind`); `pair_weights` then picks the
+    component per stratum. Using a tensor Material on a degree-0 or
+    degree-n star throws.
 - [ ] Diamond quadrature in the structured backend (`src/stag/material.*`):
   tensor-product Gauss over σ × (⋆σ ∩ M) per stratum, with half diamonds at
   physical boundaries and wrap-around on periodic axes; owned entries
@@ -177,7 +229,8 @@ Branch and PR in DecLib.
   `Geometry` (`pair_average(...)`) keeps the entry point generic so DMPlex
   can implement it later on simplicial diamonds.
 - [ ] `HodgeStar::create(domain, scheme, std::shared_ptr<const Material>
-  material = nullptr)`: multiply the existing `scale_num` by w̄ (one extra
+  material = nullptr)` (decided: an optional argument on the existing star,
+  no separate class; default average `Layered`): multiply the existing `scale_num` by w̄ (one extra
   ghosted Vec, product cached in the Material per degree and mapping).
   `material()` accessor; `name()` becomes `star1[eps]` when weighted;
   `is_diagonal()` unchanged; `inverse()` stays exact. Non-diagonal schemes
@@ -211,6 +264,19 @@ mapping in 1D/2D/3D, and the tests above pass in CI.
   point values at cell centres as CellField datasets, with the average kind
   as an attribute; `declib.post` reads them so coefficient fields can be
   plotted next to solutions.
+- [ ] Read coefficients back: `Material::from_checkpoint(G, file, name,
+  average)` loads a coefficient saved in a `CheckpointFile`, as per-primal-
+  n-cell values (piecewise constant, goes through `from_cells`) or as vertex
+  values (a straight 0-form, multilinearly interpolated, goes through
+  `from_function`), scalar or diagonal-tensor. The file's mesh must equal
+  the target mesh or be coarser by an integer factor per axis (cell values
+  are inherited by child cells, vertex values interpolated), so one file
+  serves every level of a refinement study. A
+  `CheckpointFile::write_coefficient` helper (and the same in `declib.post`
+  / Python) writes such fields, so coefficients can be made in Python.
+  Tests: write/read round trip bit for bit on 1, 2, 4 ranks (different
+  rank counts for write and read), prolongation from a coarse file, and
+  mesh-mismatch errors.
 - [ ] Tests: weighted Laplacian against a hand-assembled
   `d^T M_{k+1} d + M_k d M_{k-1}^{-1} d^T M_k` (row-scaled) for all n, k,
   orientations, mappings and BC kinds; weighted star conjugation (0.4);
@@ -219,9 +285,9 @@ mapping in 1D/2D/3D, and the tests above pass in CI.
   at order 2 in the interior.
 - [ ] Docs: user-guide page "Materials" (building a Material, averages,
   interfaces on primal faces, examples); a theory subsection on weighted
-  inner products and the diamond averages; update the README status list and
-  DecLib `TODO.md` (mark done, add tensor coefficients as a later item, see
-  open questions).
+  inner products, the diamond averages and diagonal tensors; reading
+  coefficients from checkpoints; update the README status list and DecLib
+  `TODO.md`.
 
 Done when: the weighted operators and the boundary star are in DecLib main
 with tests and docs, and HodgeLaplacianDEC can build against them.
@@ -240,14 +306,22 @@ back to main (as with DecLib #15).
     (cosine factor in that axis) for the homogeneous suite;
   - `layers`: piecewise constant along one axis (interfaces + values);
   - `box`: a piecewise-constant inclusion (lower/upper corners, inside and
-    outside values).
+    outside values);
+  - `checkpoint`: a field read with `Material::from_checkpoint` (file,
+    dataset name; cell or vertex data). No derivatives, so it is used with
+    reference/self-convergence studies, not manufactured forcing;
+  - every type except `checkpoint` may be given per axis (a list of n
+    specs) to make a diagonal tensor where 0.6 allows one.
   Piecewise-constant types are passed to DecLib as per-cell values
   (`Material::from_cells`) and validated so that interfaces lie on primal
   grid planes on **every** refinement level (otherwise the run is rejected,
   or allowed with `allow_misaligned: true` for staircase studies, which then
   skip rate assertions).
-- [ ] `ProblemSpec::coefficients` (lower, mass, upper, average); defaults are
-  all-constant 1, which must reproduce today's results bit for bit (test).
+- [ ] `ProblemSpec::physics` and `ProblemSpec::coefficients`, keyed by
+  physical name (0.6) and mapped to lower/mass/upper (with reciprocals and
+  the 2D tensor reading) in one tested function; the average defaults to
+  `layered`. All names missing means all weights 1, which must reproduce
+  today's results bit for bit (test).
 - [ ] Operators: `PrimalOperator::DecLib` uses
   `declib::hodge_laplacian(space, materials)` with rows scaled by the
   weighted mass; `PrimalOperator::Composed` uses weighted M_j; the mixed
@@ -257,8 +331,8 @@ back to main (as with DecLib #15).
 - [ ] Harmonic null spaces: harmonic forms are now ker d ∩ ker(d^T M_k);
   their dimension (Betti numbers) does not change but the vectors do, so
   the null-space basis is computed with the weighted M_k.
-- [ ] `hodge-cli` options: `-hodge_coef_{lower,mass,upper}` (type and
-  parameters) and `-hodge_coef_average`, written by `hodge-flow` into the
+- [ ] `hodge-cli` options: `-hodge_physics`, `-hodge_coef_<name>` (type and
+  parameters, e.g. `-hodge_coef_permittivity`) and `-hodge_coef_average`, written by `hodge-flow` into the
   options file like the rest of the config.
 - [ ] Generic layers stay backend free: coefficients reach DecLib only
   through `Material`, built by the mesh factory from the spec.
@@ -277,6 +351,8 @@ back to main (as with DecLib #15).
   it is cross-checked against finite differences of the pieces in a unit
   test, and against the constant-coefficient `laplacian()` when all weights
   are constant.
+  Diagonal tensors enter componentwise (K ∇u, K^{-1} on fluxes), with the
+  divergence/curl of K-weighted proxies by the product rule per component.
 - [ ] Right-hand side M_k f; weighted inhomogeneous data: natural data
   tr(w_k ⋆u) and tr(w_{k+1} ⋆du) through `de_rham_boundary`, essential data
   tr u and tr δ_w u, the affine codifferential terms with weighted stars.
@@ -289,6 +365,9 @@ back to main (as with DecLib #15).
   exceptions). To keep CTest near its current ~4 minutes, it uses the
   coarse levels; the full set (contrasts 1, 10, 1000; each average) is a
   `hodge-flow` sweep (`sweeps/material-source.yaml`).
+- [ ] Tensor cases: constant anisotropic tensors (exact scaling per axis of
+  box modes) and smooth per-axis tensors, for the degree-1 and (n−1) slots,
+  both 2D readings; order 2.
 - [ ] Interface cases: 1D two- and three-layer problems with exact
   piecewise-smooth solutions (k = 0 and k = 1, both orientations, all BCs),
   and a 2D/3D layered case separable along the layered axis; assert order 2
@@ -320,16 +399,20 @@ back to main (as with DecLib #15).
 
 ## Step M6 (HodgeLaplacianDEC): workflow, output, plots, docs
 
-- [ ] JSON Schema: a `coefficients` block (lower, mass, upper as
-  `{type: constant|trig|layers|box, ...}`, `average`), with `hodge-flow
-  generate` rejecting weights that a degree does not use, periodic-axis
-  violations and misaligned interfaces (unless allowed). Example:
+- [ ] JSON Schema: `physics` and a `coefficients` block keyed by physical
+  name, each `{type: constant|trig|layers|box|checkpoint, ...}` or a
+  per-axis list for tensors, plus `average` (default `layered`);
+  `hodge-flow generate` rejects names the physics/degree does not use,
+  tensors where 0.6 forbids them, periodic-axis violations and misaligned
+  interfaces (unless allowed). Example:
 
   ```yaml
+  physics: electromagnetics
   coefficients:
-    average: layered
-    mass:  {type: trig, mean: 2.0, terms: [{amplitude: 0.5, omega: [1, 2]}]}
-    upper: {type: layers, axis: x, interfaces: [0.5], values: [1.0, 10.0]}
+    permittivity: {type: trig, mean: 2.0, terms: [{amplitude: 0.5, omega: [1, 2]}]}
+    permeability:                     # diagonal tensor
+      - {type: constant, value: 1.0}
+      - {type: layers, axis: x, interfaces: [0.5], values: [1.0, 10.0]}
   ```
 
 - [ ] Output: `/hodge` attributes record the coefficient spec (as JSON) and
@@ -360,17 +443,14 @@ regions of the mesh. In the solver, coefficients reach DecLib only through
 `Material`, built by the `MeshFactory`; the mock-factory test covers the
 new spec fields.
 
-## Open questions for Chris
+## Decisions (Chris, 2026-12-04)
 
-1. **API shape.** An optional `Material` argument on `HodgeStar::create`
-   (proposed: one star class, derived operators take a `MaterialSet`) or a
-   separate `MaterialHodgeStar` class?
-2. **Default average.** `Layered` (proposed) or `Point`?
-3. **Naming.** lower / mass / upper weights per problem, or physical names
-   per proxy (ρ, κ, ε, 1/μ) only in the docs?
-4. **Scope of coefficient types.** constant, trig, layers, box now; is
-   reading a coefficient field from an HDF5 file (`CheckpointFile`) needed
-   in this round?
-5. **Anisotropic coefficients.** Diagonal tensors diag(κ_x, κ_y, κ_z) still
-   give a diagonal star on orthogonal grids (the weight per pair depends on
-   the axes of σ). Add now, or as a later DecLib TODO item (proposed)?
+1. **API shape:** the material is an optional argument on
+   `HodgeStar::create` (and on `BoundaryHodgeStar`); derived operators take
+   a `MaterialSet`. No separate class.
+2. **Default average:** `Layered`.
+3. **Naming:** physical names per proxy in configs, CLI, output and docs
+   (0.6); lower/mass/upper stay internal.
+4. **Coefficient sources:** add reading a coefficient from a
+   `CheckpointFile` (M2, M3).
+5. **Anisotropy:** add diagonal tensors now (0.3, M1, M3).
