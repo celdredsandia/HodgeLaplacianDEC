@@ -1,7 +1,8 @@
 """Convergence and spectrum plots of collected results (matplotlib).
 
 These plot the tables of a results file. Plots of the fields themselves
-(solutions, errors, eigenforms on the mesh) belong to ``declib.post``.
+(solutions, errors, eigenforms on the mesh) go through ``declib.post``, in
+:mod:`hodge_flow.fields`.
 
 Every function takes an optional Axes (or Figure) to draw into, returns the
 Figure, and does not show or save it; :func:`save_all` writes PNGs for a
@@ -31,6 +32,8 @@ ERROR_LABELS = {
     "error_l2": r"$\|e\|_{L^2}$",
     "error_l2_d": r"$\|de\|_{L^2}$",
     "error_l2_delta": r"$\|\delta e\|_{L^2}$",
+    "field_error_l2": r"field $\|e\|_{L^2}$",
+    "field_error_max": r"field $\|e\|_\infty$",
 }
 
 
@@ -97,8 +100,13 @@ def _reference_slopes(ax, h, e, orders=(2, 4)):
                     ha="right", va="top", color=MUTED, fontsize=8)
 
 
-def plot_convergence(r: res.Results, *, ax=None, errors=res.SOURCE_ERRORS, title: str | None = None):
-    """Relative errors against h (log-log) for a source problem, with reference slopes 2 and 4."""
+def plot_convergence(r: res.Results, *, ax=None, errors=res.SOURCE_ERRORS + res.FIELD_ERRORS,
+                     title: str | None = None):
+    """Relative errors against h (log-log) for a source problem, with reference slopes 2 and 4.
+
+    The cochain errors, and the errors of the reconstructed field (open
+    markers) when the table has them (:func:`hodge_flow.fields.field_errors`).
+    """
     plt = _plt()
     if r.problem != "source":
         raise ValueError("plot_convergence needs a source-problem results file")
@@ -106,13 +114,17 @@ def plot_convergence(r: res.Results, *, ax=None, errors=res.SOURCE_ERRORS, title
     h = r.table["h"]
     shown = []
     for i, name in enumerate(errors):
+        if name not in r.table:
+            continue
         e = np.asarray(r.table[name], dtype=float)
         if not np.any(np.isfinite(e) & (e > 0)):
             continue  # an exact solved form (e = 0) has nothing to show
         rate = res.rates(h, e)
         last = f"  ({rate[-1]:.2f})" if len(rate) and np.isfinite(rate[-1]) else ""
+        field = name in res.FIELD_ERRORS
         ax.loglog(h, e, color=SERIES[i], marker=MARKERS[i], markersize=6, linewidth=2,
-                  label=ERROR_LABELS.get(name, name) + last, zorder=3)
+                  linestyle=(0, (5, 2)) if field else "-", markerfacecolor="white" if field else SERIES[i],
+                  markeredgewidth=1.5, label=ERROR_LABELS.get(name, name) + last, zorder=3)
         shown.append(e)
     if shown:
         _reference_slopes(ax, h, shown[0])

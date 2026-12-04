@@ -3,7 +3,9 @@
 This module reads the HodgeLaplacianDEC groups of a results file (the
 ``/hodge`` attributes, ``/hodge/convergence`` and ``/hodge/spectrum``) with
 h5py; they are tables, not forms. Meshes and forms (solutions, errors,
-eigenforms) are DecLib data and are read with ``declib.post``.
+eigenforms) are DecLib data and are read with ``declib.post``
+(:mod:`hodge_flow.fields`), which also gives the reconstructed-field errors
+:func:`load_run` adds to source-problem tables when it is available.
 """
 
 from __future__ import annotations
@@ -16,6 +18,8 @@ from pathlib import Path
 import numpy as np
 
 SOURCE_ERRORS = ("error_max", "error_l2", "error_l2_d", "error_l2_delta")
+# Errors of the reconstructed field (declib.post), when the run has them.
+FIELD_ERRORS = ("field_error_l2", "field_error_max")
 
 
 def _text(v):
@@ -117,7 +121,9 @@ class Run:
                    boundary=a["boundary"], levels=self.results.levels, h_min=float(t["h"][-1]))
         if a["problem"] == "source":
             out["boundary_data"] = a.get("boundary_data")
-            for e in SOURCE_ERRORS:
+            for e in SOURCE_ERRORS + FIELD_ERRORS:
+                if e not in t:
+                    continue
                 out[e] = float(t[e][-1])
                 r = rates(t["h"], t[e])
                 out[f"rate_{e}"] = None if len(r) == 0 or math.isnan(r[-1]) else float(r[-1])
@@ -140,8 +146,12 @@ class Run:
         return out
 
 
-def load_run(directory: str | Path) -> Run:
-    """Read one run folder written by ``hodge-flow run``."""
+def load_run(directory: str | Path, field_errors: bool = True) -> Run:
+    """Read one run folder written by ``hodge-flow run``.
+
+    With ``field_errors`` (and declib.post available), source runs also get
+    the reconstructed-field errors (:func:`hodge_flow.fields.add_field_errors`).
+    """
     import yaml
 
     d = Path(directory)
@@ -153,13 +163,17 @@ def load_run(directory: str | Path) -> Run:
             run.results = read(d / "results.h5")
         except (OSError, ValueError, KeyError) as e:
             run.error = str(e)
+    if field_errors and run.results is not None:
+        from . import fields
+
+        fields.add_field_errors(run)
     return run
 
 
-def collect(results_dir: str | Path) -> list[Run]:
+def collect(results_dir: str | Path, field_errors: bool = True) -> list[Run]:
     """Every run folder (one holding ``config.yaml``) under ``results_dir``, sorted by name."""
     root = Path(results_dir)
-    return [load_run(p.parent) for p in sorted(root.glob("*/config.yaml"))]
+    return [load_run(p.parent, field_errors) for p in sorted(root.glob("*/config.yaml"))]
 
 
 def _fmt(v) -> str:
@@ -186,7 +200,7 @@ def markdown(records: list[dict], columns: list[str] | None = None) -> str:
 
 SOURCE_COLUMNS = ["name", "status", "dimension", "degree", "orientation", "mapping", "formulation", "boundary",
                   "boundary_data", "error_l2", "rate_error_l2", "error_max", "rate_error_max", "rate_error_l2_d",
-                  "rate_error_l2_delta"]
+                  "rate_error_l2_delta", "field_error_l2", "rate_field_error_l2", "rate_field_error_max"]
 EIGEN_COLUMNS = ["name", "status", "dimension", "degree", "orientation", "mapping", "formulation", "boundary",
                  "betti", "zero_modes", "modes", "max_eigenvalue_error", "min_eigenvalue_rate", "max_subspace_error",
                  "max_vector_error"]

@@ -165,7 +165,49 @@ Fields on the mesh
 ------------------
 
 The meshes and forms in a results file (solutions, exact solutions, errors,
-eigenforms and their proxies) are DecLib data. Loading and plotting them is
-the job of DecLib's ``declib.post`` package (h5py and NumPy, no PETSc needed),
-which is being developed; hodge-flow will use it for field plots and for
-errors of the reconstructed fields rather than reading forms itself.
+eigenforms) are DecLib data, so hodge-flow loads, reconstructs and plots them
+with DecLib's ``declib.post`` package (h5py and NumPy; matplotlib in 1D and
+2D, pyvista in 3D; no PETSc). It lives in DecLib's ``python/`` folder: put that
+folder on ``PYTHONPATH``, or install DecLib's Python package. CTest finds it in
+the DecLib sources it builds against (or ``-DHODGE_DECLIB_PYTHON_DIR=...``).
+Without it, everything above still works and the field errors and plots are
+left out.
+
+**Reconstructed-field error.** For each level of a source problem, the
+computed solved form is reconstructed to point values at the cell centres
+with ``declib.post.proxy`` (the same scheme as DecLib's
+``ProxyReconstruction``) and compared with the exact field at the same points,
+which hodge-cli saves as ``exact_field_<j>``. ``collect`` adds the relative
+errors ``field_error_l2`` (cell-volume weighted, over all components) and
+``field_error_max`` (largest component), and their observed rates, to the
+summary and to the convergence plot (dashed lines, open markers). On uniform
+grids they are second order, like the cochain errors.
+
+**Field plots.** ``collect --fields`` (or ``hodge-flow plot RUN...``) writes,
+for each run at the finest level (``--level`` picks another):
+
+- source problems, ``<run>-fields``: the computed and exact solved form and
+  the error. 1D: lines (0-forms) or one value per cell (1-forms, as
+  densities). 2D: colour maps for scalars (a diverging map for the error),
+  the magnitude with direction arrows for vector proxies. 3D (pyvista, off
+  screen, PNG): slices for scalars, glyphs for vectors; the error goes to
+  ``<run>-error.png``.
+- eigenproblems, ``<run>-modes``: the first ``--modes`` eigenforms (6 by
+  default), with their eigenvalues.
+
+The vector reading follows the solver: 1-forms in 2D as :math:`u^\flat`
+(``field_kind`` = ``one_form`` in ``/hodge``), all other degrees as their
+components in the basis :math:`dx^I`.
+
+.. code-block:: console
+
+   hodge-flow collect results/step2 --plots --fields
+   hodge-flow plot results/step3/eigen-n2k1-* --modes 9 -o figures
+
+.. code-block:: python
+
+   from hodge_flow import fields, results
+
+   run = results.load_run("results/step2/source-n2k1-sp-primal-EP-1a2b3c4d")
+   run.results.table["field_error_l2"]          # per level
+   fields.plot_fields(run, "figures", level=0)

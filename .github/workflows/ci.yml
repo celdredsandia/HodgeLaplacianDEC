@@ -23,8 +23,10 @@ jobs:
     env:
       OMP_NUM_THREADS: "1"
       OMP_PROC_BIND: "false"
-      # DecLib branch, tag or commit to build against.
-      HODGE_DECLIB_GIT_TAG: main
+      # DecLib branch, tag or commit to build against. declib.post (field
+      # errors and plots) is on DecLib's claude/post-animations until DecLib
+      # PRs 23-26 merge; set this back to main then.
+      HODGE_DECLIB_GIT_TAG: claude/post-animations
     steps:
       - uses: actions/checkout@v4
 
@@ -36,10 +38,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libopenmpi-dev openmpi-bin gfortran liblapack-dev libblas-dev libgtest-dev ninja-build pkg-config
+            libopenmpi-dev openmpi-bin gfortran liblapack-dev libblas-dev libgtest-dev ninja-build pkg-config \
+            libosmesa6 libegl1
 
       - name: Install hodge-flow's Python dependencies
-        run: python -m pip install numpy h5py pyyaml "jsonschema>=4.18" matplotlib pytest
+        run: python -m pip install numpy h5py pyyaml "jsonschema>=4.18" matplotlib pyvista pytest
 
       - name: Install the PETSc cache
         run: |

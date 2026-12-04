@@ -401,23 +401,26 @@ All output goes through DecLib's `CheckpointFile` (HDF5) and
       `/hodge/spectrum` and eigenforms as forms (or a series indexed by mode).
 - [x] Reconstruction of cochains to point values for plotting: DecLib's
       `ProxyReconstruction` (cell-centre proxies are saved for 0 < k < n).
-- [ ] The reconstructed-field error, from the same proxies, through
-      `declib.post` (DecLib PR #19, planned) once it lands.
+- [x] The reconstructed-field error: hodge-cli saves the exact field at the
+      cell centres (`exact_field_<j>`), and `hodge-flow collect` compares
+      it with `declib.post.proxy` of the solution (`field_error_l2`,
+      `field_error_max` and their rates; order 2).
 
 ### 4.4 Plotting (Python)
 
 Field plots (solutions, errors, eigenforms on the mesh) go through DecLib's
 `declib.post` (loader `load_form`/`load_mesh`/`list_forms`, densities and
 proxies, `plot_1d`, `plot_scalar_2d`, `plot_vector_2d`, `plot_scalar_3d`,
-`plot_vector_3d`, animations, mesh plots; Chris, 2026-12-03). hodge-flow
-reads only the `/hodge` tables itself.
+`plot_vector_3d`, animations, mesh plots; Chris, 2026-12-03; DecLib PRs
+23-26). hodge-flow reads only the `/hodge` tables itself; `collect --fields`
+and `hodge-flow plot` make the field figures.
 
-- [ ] matplotlib, 1D: computed vs exact solution and eigenmodes, pointwise
+- [x] matplotlib, 1D: computed vs exact solution and eigenmodes, pointwise
       error.
-- [ ] matplotlib, 2D: `pcolormesh` for scalar proxies, `quiver`/`streamplot`
-      for vector proxies, error maps.
-- [ ] pyvista, 3D: slices, isosurfaces, glyphs for vector proxies,
-      eigenmode galleries, off-screen rendering for CI and docs.
+- [x] matplotlib, 2D: `pcolormesh` for scalars, magnitude with arrows for
+      vector proxies, error maps.
+- [x] pyvista, 3D: slices for scalars, glyphs for vector proxies,
+      eigenmode galleries, off-screen rendering for CI.
 - [x] Convergence plots: log-log error vs h with reference slopes 2 and 4;
       spectrum plots (computed vs exact eigenvalues, relative error per mode).
 

@@ -8,7 +8,8 @@
     hodge-flow options CONFIG               # the PETSc options hodge-cli gets
     hodge-flow generate SWEEP -o DIR        # one configuration per valid combination
     hodge-flow run CONFIG|DIR... -r RESULTS [--jobs N] [--mpi N] [--dry-run] [--force]
-    hodge-flow collect RESULTS [--plots]    # summary.json, summary.md and figures
+    hodge-flow collect RESULTS [--plots] [--fields]   # summary.json, summary.md and figures
+    hodge-flow plot RUN... [-o DIR] [--level J] [--modes N]   # field plots (declib.post)
 """
 
 from __future__ import annotations
@@ -136,7 +137,9 @@ def cmd_run(args) -> int:
 def cmd_collect(args) -> int:
     from . import results
 
-    runs = results.collect(args.results)
+    if args.fields and not _need_post():
+        return 1
+    runs = results.collect(args.results, field_errors=not args.no_field_errors)
     if not runs:
         print(f"no runs under {args.results}", file=sys.stderr)
         return 1
@@ -148,10 +151,57 @@ def cmd_collect(args) -> int:
 
         written = plot.save_all(runs, out / "plots", fmt=args.format)
         print(f"wrote {len(written)} figures to {out / 'plots'}")
+    if args.fields:
+        n = _field_plots(runs, out / "plots" / "fields", None, args.modes, args.format)
+        print(f"wrote {n} field figures to {out / 'plots' / 'fields'}")
     if args.print:
         sys.stdout.write(mpath.read_text())
     bad = [r for r in runs if r.results is None]
     return 1 if bad and args.strict else 0
+
+
+def _need_post() -> bool:
+    from . import fields
+
+    if fields.available():
+        return True
+    print(f"hodge-flow: {fields.INSTALL_HINT}", file=sys.stderr)
+    return False
+
+
+def _field_plots(runs, directory: Path, level, modes: int, fmt: str) -> int:
+    import warnings
+
+    from . import fields
+
+    count = 0
+    for run in runs:
+        if run.results is None:
+            continue
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                count += len(fields.plot_fields(run, directory, level=level, modes=modes, fmt=fmt))
+            except (OSError, KeyError, ValueError, TypeError) as e:
+                print(f"  {run.name}: no field plots ({e})", file=sys.stderr)
+        for w in caught:
+            print(f"  {w.message}", file=sys.stderr)
+    return count
+
+
+def cmd_plot(args) -> int:
+    from . import results
+
+    if not _need_post():
+        return 1
+    runs = [results.load_run(p, field_errors=False) for p in args.runs]
+    missing = [r.name for r in runs if r.results is None]
+    for name in missing:
+        print(f"  {name}: no readable results.h5", file=sys.stderr)
+    out = Path(args.output)
+    n = _field_plots(runs, out, args.level, args.modes, args.format)
+    print(f"wrote {n} field figures to {out}")
+    return 1 if missing or n == 0 else 0
 
 
 def parser() -> argparse.ArgumentParser:
@@ -200,10 +250,23 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("results")
     s.add_argument("-o", "--output", default=None, help="where to write the summary (default: the results folder)")
     s.add_argument("--plots", action="store_true", help="also write convergence and spectrum figures")
+    s.add_argument("--fields", action="store_true",
+                   help="also write field plots at the finest level (needs declib.post; pyvista in 3D)")
+    s.add_argument("--modes", type=int, default=6, help="eigenforms per field plot (default 6)")
+    s.add_argument("--no-field-errors", action="store_true",
+                   help="skip the reconstructed-field errors (computed with declib.post when available)")
     s.add_argument("--format", default="png", help="figure format (default png)")
     s.add_argument("-p", "--print", action="store_true", help="print the Markdown summary")
     s.add_argument("--strict", action="store_true", help="exit 1 if a run has no readable results")
     s.set_defaults(func=cmd_collect)
+
+    s = sub.add_parser("plot", help="field plots of run folders (declib.post)")
+    s.add_argument("runs", nargs="+", help="run folders (each holding results.h5)")
+    s.add_argument("-o", "--output", default="fields", help="folder for the figures (default: fields)")
+    s.add_argument("--level", type=int, default=None, help="refinement level (default: the finest; -1 counts back)")
+    s.add_argument("--modes", type=int, default=6, help="eigenforms per plot (default 6)")
+    s.add_argument("--format", default="png", help="figure format for 1D and 2D (default png; 3D is always png)")
+    s.set_defaults(func=cmd_plot)
     return p
 
 

@@ -163,6 +163,9 @@ void write_problem(declib::CheckpointFile& file, const ProblemSpec& spec, bool s
     attr(v, "boundary_data", to_string(spec.boundary_data));
     attr(v, "levels", static_cast<PetscInt>(spec.levels));
     attr(v, "solved_form", std::string(solved_dual ? "star_u" : "u"));
+    // How the proxies read the saved forms (ManufacturedForm::field_kind()).
+    const int saved_degree = solved_dual ? spec.dimension - spec.degree : spec.degree;
+    attr(v, "field_kind", std::string(spec.dimension == 2 && saved_degree == 1 ? "one_form" : "components"));
 }
 
 void save_level(declib::CheckpointFile& file, const DiscreteProblem& problem, const declib::Form& x)
@@ -182,6 +185,11 @@ void save_level(declib::CheckpointFile& file, const DiscreteProblem& problem, co
     save(x, "solution");
     save(*problem.solution, "exact");
     save(error, "error");
+    // The exact field itself at the cell centers, in the space of the proxies,
+    // to measure the error of the reconstructed field (hodge-flow collect).
+    const auto R = declib::ProxyReconstruction::create(x.space_ptr(), kind);
+    file.save(R->range()->from_function(problem.exact.function(), declib::FieldKind::Components),
+              "exact_field_" + j);
 }
 
 void write_results(declib::CheckpointFile& file, const ProblemSpec& spec, const std::vector<SourceResult>& results)
