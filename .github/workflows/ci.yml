@@ -23,10 +23,9 @@ jobs:
     env:
       OMP_NUM_THREADS: "1"
       OMP_PROC_BIND: "false"
-      # DecLib branch, tag or commit to build against. declib.post (field
-      # errors and plots) is on DecLib's claude/post-animations until DecLib
-      # PRs 23-26 merge; set this back to main then.
-      HODGE_DECLIB_GIT_TAG: claude/post-animations
+      # DecLib branch, tag or commit to build against (its python/ folder
+      # also provides declib.post for the hodge-flow field tests).
+      HODGE_DECLIB_GIT_TAG: main
     steps:
       - uses: actions/checkout@v4
 
