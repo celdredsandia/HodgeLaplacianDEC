@@ -20,7 +20,7 @@ starts, DecLib's own `TODO.md` gets an item pointing here (DecLib's
 `AGENTS.md` asks for that in the same PR).
 
 Status (2026-12-04): implemented. DecLib PR #32 (steps M1, M2) and
-HodgeLaplacianDEC PR #9 (steps M3 to M6) on branches
+HodgeLaplacianDEC PR #10 (steps M3 to M6; the plan merged in #9) on branches
 `claude/project-thread-5o9s36`. Chris answered the open questions on
 2026-12-04; the answers are under "Decisions" at the end and are folded into
 the steps. Items marked *Open* below are follow-ups; *Done* notes record
