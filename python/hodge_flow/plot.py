@@ -137,6 +137,15 @@ def plot_convergence(r: res.Results, *, ax=None, errors=res.SOURCE_ERRORS + res.
     return fig
 
 
+def _last_referenced(r: res.Results) -> int:
+    """The finest level with a reference spectrum: the last, or the one before it under self-convergence."""
+    exact = np.asarray(r.table["exact"])
+    for j in range(r.levels - 1, -1, -1):
+        if np.isfinite(exact[j]).any():
+            return j
+    return r.levels - 1
+
+
 def plot_spectrum(r: res.Results, *, fig=None, title: str | None = None):
     """Eigenproblem: computed and exact eigenvalues per mode, and relative errors per mode and level."""
     plt = _plt()
@@ -146,25 +155,28 @@ def plot_spectrum(r: res.Results, *, fig=None, title: str | None = None):
         fig = plt.figure(figsize=(9, 3.8), layout="constrained")
     ax1, ax2 = fig.subplots(1, 2)
     exact, computed = r.table["exact"], r.table["computed"]
+    last = _last_referenced(r)
     modes = np.arange(exact.shape[1])
-    ax1.plot(modes, exact[-1], linestyle="none", marker="o", markersize=9, markerfacecolor="none",
-             markeredgecolor=MUTED, markeredgewidth=1.5, label="exact", zorder=2)
-    ax1.plot(modes, computed[-1], linestyle="none", marker="o", markersize=5, color=SERIES[0],
-             label=f"computed (h = {r.table['h'][-1]:.3g})", zorder=3)
+    self_ref = last < r.levels - 1
+    ax1.plot(modes, exact[last], linestyle="none", marker="o", markersize=9, markerfacecolor="none",
+             markeredgecolor=MUTED, markeredgewidth=1.5,
+             label=f"next level (h = {r.table['h'][last + 1]:.3g})" if self_ref else "exact", zorder=2)
+    ax1.plot(modes, computed[last], linestyle="none", marker="o", markersize=5, color=SERIES[0],
+             label=f"computed (h = {r.table['h'][last]:.3g})", zorder=3)
     ax1.set_xlabel("mode")
     ax1.set_ylabel(r"eigenvalue $\lambda$")
     ax1.legend(frameon=False, fontsize=8)
     _style(ax1)
 
     rel = res.eigenvalue_errors(r)
-    nonzero = exact[-1] > 0
-    for j in range(r.levels):
+    nonzero = exact[last] > 0
+    for j in range(last + 1):
         color = _level_color(j, r.levels)
         y = np.where(nonzero, rel[j], np.nan)
         ax2.semilogy(modes, y, color=color, marker="o", markersize=5, linewidth=2,
                      label=f"h = {r.table['h'][j]:.3g}")
     ax2.set_xlabel("mode")
-    ax2.set_ylabel("relative eigenvalue error")
+    ax2.set_ylabel("relative difference to the next level" if self_ref else "relative eigenvalue error")
     ax2.legend(frameon=False, fontsize=8)
     _style(ax2)
     fig.suptitle(_title(title or r.attrs.get("summary", ""), 140), fontsize=8, x=0.01, ha="left", color=TEXT)
@@ -177,9 +189,10 @@ def plot_eigen_convergence(r: res.Results, *, ax=None, title: str | None = None)
     if r.problem != "eigen":
         raise ValueError("plot_eigen_convergence needs an eigenproblem results file")
     fig, ax = (ax.figure, ax) if ax is not None else plt.subplots(figsize=(5.2, 4), layout="constrained")
-    h = r.table["h"]
-    rel = res.eigenvalue_errors(r)
-    exact = r.table["exact"][-1]
+    last = _last_referenced(r)
+    h = r.table["h"][: last + 1]
+    rel = res.eigenvalue_errors(r)[: last + 1]
+    exact = r.table["exact"][last]
     # One line per distinct nonzero exact eigenvalue (its copies have the same error).
     distinct = []
     for i, lam in enumerate(exact):
@@ -193,7 +206,7 @@ def plot_eigen_convergence(r: res.Results, *, ax=None, title: str | None = None)
         _reference_slopes(ax, h, rel[:, shown[0]])
         ax.legend(frameon=False, fontsize=8, ncols=2)
     ax.set_xlabel("mesh size $h$")
-    ax.set_ylabel("relative eigenvalue error")
+    ax.set_ylabel("relative difference to the next level" if last < r.levels - 1 else "relative eigenvalue error")
     ax.set_title(_title(title or r.attrs.get("summary", ""), 70), fontsize=8, loc="left")
     _style(ax)
     return fig

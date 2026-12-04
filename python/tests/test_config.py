@@ -112,3 +112,36 @@ def test_reference_table_lists_every_field():
     for key in cfg.schema()["properties"]:
         assert f"``{key}``" in rst
     assert "``mesh.cells``" in rst and "``refinement.levels``" in rst
+
+
+def test_coefficients():
+    base = {"problem": "source", "dimension": 2, "degree": 0, "boundary": {"x": "essential"}}
+    ok = {**base, "coefficients": {"physics": "diffusion", "density": 2,
+                                   "conductivity": ["trig:2:0.5,6.28,0,0,0,0,0", 3.0]}}
+    assert cfg.errors(ok) == []
+    o = cfg.to_options(ok)
+    assert "-hodge_physics diffusion" in o
+    assert "-hodge_coef_density constant:2" in o
+    assert "-hodge_coef_conductivity trig:2:0.5,6.28,0,0,0,0,0|constant:3.0" in o
+    assert "-hodge_coef_average layered" in o
+    assert cfg.stem(ok).split("-")[-2] == "diff"
+    bad = [
+        ({"physics": "electromagnetics", "density": 1}, "does not enter"),
+        ({"physics": "diffusion", "density": [1, 2]}, "must be a scalar"),
+        ({"physics": "diffusion", "conductivity": [1, 2, 3]}, "needs 2 entries"),
+        ({"physics": "diffusion", "conductivity": "layers:0:0.5:1,2"}, "constant or trig"),
+        ({"physics": "diffusion", "conductivity": -1}, "coefficients"),
+        ({"physics": "diffusion", "conductivity": "spline:1"}, "coefficients"),
+        ({"density": 1}, "physics"),
+    ]
+    for coefs, message in bad:
+        errs = cfg.errors({**base, "coefficients": coefs})
+        assert any(message in e for e in errs), (coefs, errs)
+    eigen = {"problem": "eigen", "dimension": 3, "degree": 1,
+             "coefficients": {"physics": "diffusion"}}
+    assert any("no proxy" in e for e in cfg.errors(eigen))
+    eigen["coefficients"] = {"physics": "electromagnetics", "permittivity": "layers:z:0.5:1,4",
+                             "permeability": [1, 2, 3], "average": "harmonic", "allow_misaligned": True}
+    assert cfg.errors(eigen) == []
+    o = cfg.to_options(eigen)
+    assert "-hodge_coef_average harmonic" in o and "-hodge_coef_allow_misaligned" in o

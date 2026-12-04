@@ -117,6 +117,8 @@ public:
     [[nodiscard]] Real constant_value(int j) const;
     /// @brief True if \f$w_j\f$ is unset or constant (all components Constant).
     [[nodiscard]] bool constant(int j) const noexcept;
+    /// @brief Physical name of \f$w_j\f$ (empty if unset).
+    [[nodiscard]] const std::string& name(int j) const noexcept;
     /// @brief True if \f$w_j\f$ is set.
     [[nodiscard]] bool has(int j) const noexcept;
 

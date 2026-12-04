@@ -17,7 +17,14 @@
  *   `boundary_data`, `levels`, and `solved_form`: `u`, or `star_u` when
  *   the plan solves for \f$\star u\f$, and `field_kind`: how the proxies
  *   read the saved forms (`one_form` for 1-forms in 2D, otherwise
- *   `components`; see ManufacturedForm::field_kind()).
+ *   `components`; see ManufacturedForm::field_kind()). Problems with
+ *   material coefficients add `physics` (`diffusion` or
+ *   `electromagnetics`) and `coefficients` (CoefficientsSpec::summary());
+ *   others write `physics` = `none`.
+ * - With coefficients, every level holds the physical coefficients at the
+ *   cell centres (declib::Material::cell_values(), a 0-form, with \f$n\f$
+ *   components for a diagonal tensor) as `coefficient_<name>_<j>`, for
+ *   example `coefficient_conductivity_1`, next to the fields of the level.
  * - `/hodge/convergence` holds one dataset per SourceResult member, one
  *   entry per level: `level`, `dofs`, `harmonic`, `iterations` and `reason`
  *   as integers; `h`, `error_max`, `error_l2`, `error_l2_d` and
@@ -81,6 +88,15 @@ void write_problem(declib::CheckpointFile& file, const ProblemSpec& spec, bool s
  * @param x The computed solved form, with its harmonic part fixed.
  */
 void save_level(declib::CheckpointFile& file, const DiscreteProblem& problem, const declib::Form& x);
+
+/**
+ * @brief Save the physical coefficients of @p problem at its level as `coefficient_<name>_<j>`.
+ *
+ * Nothing without coefficients. save_level() and the eigensolver call it.
+ * @param file An open file, in write or append mode.
+ * @param problem The problem at level j.
+ */
+void save_coefficients(declib::CheckpointFile& file, const DiscreteProblem& problem);
 
 /**
  * @brief Write the convergence data of @p results to `/hodge/convergence`.

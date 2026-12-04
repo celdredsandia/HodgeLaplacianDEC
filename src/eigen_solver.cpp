@@ -527,6 +527,7 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
     if (output) {
         const std::string j = std::to_string(level);
         output->save(*P->manifold, "level_" + j);
+        save_coefficients(*output, *P);
         const bool proxies = k > 0 && k < spec.dimension;
         const auto kind = P->exact.field_kind();
         for (std::size_t i = 0; i < found.size(); ++i) {

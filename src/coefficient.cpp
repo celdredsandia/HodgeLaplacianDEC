@@ -431,6 +431,12 @@ Weights Weights::build(const ProblemSpec& spec, const declib::FormType& solved)
 
 bool Weights::has(int j) const noexcept { return j >= 0 && j < 4 && entries_[static_cast<std::size_t>(j)].has_value(); }
 
+const std::string& Weights::name(int j) const noexcept
+{
+    static const std::string none;
+    return has(j) ? entries_[static_cast<std::size_t>(j)]->name : none;
+}
+
 bool Weights::constant(int j) const noexcept
 {
     if (!has(j)) return true;
