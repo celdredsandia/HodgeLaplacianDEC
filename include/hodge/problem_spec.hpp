@@ -9,6 +9,7 @@
 
 #include <petscsystypes.h>
 
+#include "hodge/coefficient_spec.hpp"
 #include "hodge/types.hpp"
 
 namespace hodge {
@@ -64,11 +65,14 @@ struct ProblemSpec {
     bool matrix_free = false;                                ///< Apply the primal operator matrix-free (no preconditioner).
     int levels = 3;                                          ///< Refinement levels for convergence studies.
     int eigen_count = 10;                                    ///< Eigenpairs to compute and check (eigen problems).
+    CoefficientsSpec coefficients;                           ///< Material coefficients (empty: unweighted problem).
 
     /// @brief Fill unset fields (cells, lengths, boundary) with defaults for the dimension.
     void complete_defaults();
     /// @brief Throw SpecError if the fields are inconsistent.
     void validate() const;
+    /// @brief Throw SpecError if the coefficients do not fit the problem (called by validate()).
+    void validate_coefficients() const;
     /// @brief Cells per axis at refinement level @p level.
     [[nodiscard]] std::vector<PetscInt> cells_at(int level) const;
     /// @brief True if every axis is periodic.

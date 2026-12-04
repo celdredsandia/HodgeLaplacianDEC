@@ -3,6 +3,7 @@
 #include <cmath>
 #include <sstream>
 
+#include "hodge/coefficient.hpp"
 #include "hodge/form_basis.hpp"
 
 namespace hodge {
@@ -45,6 +46,47 @@ void ProblemSpec::validate() const
     if (manufactured != "trig") fail("unknown manufactured solution '" + manufactured + "' (expected trig)");
     if (matrix_free && formulation != Formulation::Primal) fail("matrix_free needs the primal formulation");
     if (matrix_free && primal_operator != PrimalOperator::DecLib) fail("matrix_free needs the declib primal operator");
+    validate_coefficients();
+}
+
+void ProblemSpec::validate_coefficients() const
+{
+    auto fail = [](const std::string& m) { throw SpecError(m); };
+    const CoefficientsSpec& c = coefficients;
+    if (c.empty()) return;
+    if (c.physics == Physics::None) fail("coefficients need a physics (diffusion or electromagnetics)");
+    for (const auto& [name, comps] : c.by_name) {
+        if (comps.empty()) fail("coefficient '" + name + "' is empty");
+        for (const auto& s : comps) {
+            s.validate(dimension);
+            if (s.type == CoefficientSpec::Type::Checkpoint && comps.size() != 1)
+                fail("coefficient '" + name + "': a checkpoint tensor is one dataset with n components");
+            if (c.allow_misaligned) continue;
+            // Interfaces must lie on primal grid planes at level 0 (and so at every level).
+            auto aligned = [&](int axis, Real x) {
+                const Real hx = mesh.lengths[static_cast<std::size_t>(axis)] /
+                                static_cast<Real>(mesh.cells[static_cast<std::size_t>(axis)]);
+                const Real r = x / hx;
+                return std::abs(r - std::round(r)) < 1e-9 * std::max<Real>(1, std::abs(r));
+            };
+            if (s.type == CoefficientSpec::Type::Layers) {
+                for (Real x : s.interfaces)
+                    if (!aligned(s.axis, x))
+                        fail("coefficient '" + name + "': layer interface " + std::to_string(x) + " along " +
+                             axis_name(s.axis) + " is not on a grid plane (set allow_misaligned to accept it)");
+            } else if (s.type == CoefficientSpec::Type::Box) {
+                for (int a = 0; a < dimension; ++a)
+                    for (Real x : {s.lo[static_cast<std::size_t>(a)], s.hi[static_cast<std::size_t>(a)]})
+                        if (!aligned(a, x))
+                            fail("coefficient '" + name + "': box face " + std::to_string(x) + " along " +
+                                 axis_name(a) + " is not on a grid plane (set allow_misaligned to accept it)");
+            }
+        }
+    }
+    (void)Weights::build(*this, declib::FormType{degree, orientation});
+    if (problem == ProblemKind::Source && !c.smooth())
+        fail("source problems need smooth coefficients (constant or trig) for the manufactured forcing; "
+             "layers, box and checkpoint coefficients are for eigen problems");
 }
 
 std::vector<PetscInt> ProblemSpec::cells_at(int level) const
@@ -84,6 +126,7 @@ std::string ProblemSpec::summary() const
         else
             s << to_string(b.low) << "/" << to_string(b.high);
     }
+    if (!coefficients.empty()) s << " coefficients=[" << coefficients.summary() << "]";
     s << " cells=";
     for (std::size_t a = 0; a < mesh.cells.size(); ++a) s << (a ? "x" : "") << mesh.cells[a];
     return s.str();
