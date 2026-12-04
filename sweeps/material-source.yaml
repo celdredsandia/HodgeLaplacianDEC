@@ -1,0 +1,68 @@
+# Coefficient source problems (tests/test_coefficient.cpp, Coefficient.ConvergenceMatrix):
+# smooth (trig) coefficients in every slot the physics names, straight forms
+# of every degree that has a proxy, on four boundary sets, primal and mixed,
+# on 16^n and 32^n cells (8^3 and 16^3 in 3D). Twisted forms use the same
+# names (their star conjugates); add `orientation: [straight, twisted]` to
+# `vary` for them.
+#
+#   hodge-flow generate sweeps/material-source.yaml -o configs/material-source
+#   hodge-flow run configs/material-source -r results/material-source -j 4
+#   hodge-flow collect results/material-source --plots
+#
+# c0, c1, c2: 2 + 0.5 sin(2 pi x + a) sin(2 pi y + b) sin(2 pi z + c), shifted.
+base:
+  problem: source
+  boundary_data: inhomogeneous
+  refinement: {levels: 2}
+sweeps:
+  # Diffusion of a scalar (straight 0-forms): density and conductivity.
+  - base:
+      coefficients:
+        physics: diffusion
+        density: &c0 "trig:1.5:0.5,6.283185307179586,6.283185307179586,6.283185307179586,0.3,0.7,1.1"
+        conductivity: &c1 "trig:1.75:0.5,6.283185307179586,6.283185307179586,6.283185307179586,0.7,0.9,1.4"
+      degree: 0
+    vary:
+      dimension: [2]
+      boundary: &bc2
+        - {x: periodic, y: periodic}
+        - {x: essential, y: essential}
+        - {x: natural, y: natural}
+        - {x: {low: essential, high: natural}, y: {low: natural, high: essential}}
+  - base: {dimension: 1, degree: 0, coefficients: {physics: diffusion, density: *c0, conductivity: *c1}}
+    vary:
+      boundary: &bc1
+        - {x: periodic}
+        - {x: essential}
+        - {x: natural}
+        - {x: {low: essential, high: natural}}
+  - base: {dimension: 3, degree: 0, mesh: {cells: 8}, coefficients: {physics: diffusion, density: *c0, conductivity: *c1}}
+    vary:
+      boundary: &bc3
+        - {x: periodic, y: periodic, z: periodic}
+        - {x: essential, y: essential, z: essential}
+        - {x: natural, y: natural, z: natural}
+        - {x: {low: essential, high: natural}, y: periodic, z: {low: natural, high: essential}}
+  # Diffusive fluxes (straight n-1 forms): gauge, conductivity, density.
+  - base:
+      dimension: 2
+      degree: 1
+      coefficients:
+        physics: diffusion
+        gauge: *c0
+        conductivity: *c1
+        density: &c2 "trig:2:0.5,6.283185307179586,6.283185307179586,6.283185307179586,1.1,1.1,1.7"
+    vary: {formulation: [primal, mixed], boundary: *bc2}
+  - base: {dimension: 3, degree: 2, mesh: {cells: 8},
+           coefficients: {physics: diffusion, gauge: *c0, conductivity: *c1, density: *c2}}
+    vary: {formulation: [primal, mixed], boundary: *bc3}
+  # Densities (straight n-forms): conductivity and density.
+  - base: {dimension: 2, degree: 2, coefficients: {physics: diffusion, conductivity: *c1, density: *c2}}
+    vary: {formulation: [primal, mixed], boundary: *bc2}
+  # Electromagnetics (straight 1-forms, E): gauge, permittivity, permeability.
+  - base: {dimension: 2, degree: 1,
+           coefficients: {physics: electromagnetics, gauge: *c0, permittivity: *c1, permeability: *c2}}
+    vary: {formulation: [primal, mixed], boundary: *bc2}
+  - base: {dimension: 3, degree: 1, mesh: {cells: 8},
+           coefficients: {physics: electromagnetics, gauge: *c0, permittivity: *c1, permeability: *c2}}
+    vary: {formulation: [primal, mixed], boundary: *bc3}

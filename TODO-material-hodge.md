@@ -19,8 +19,12 @@ this is where the project's plans live (`TODO.md`). The DecLib half
 starts, DecLib's own `TODO.md` gets an item pointing here (DecLib's
 `AGENTS.md` asks for that in the same PR).
 
-Status: plan only. Chris answered the open questions on 2026-12-04; the
-answers are under "Decisions" at the end and are folded into the steps.
+Status (2026-12-04): implemented. DecLib PR #32 (steps M1, M2) and
+HodgeLaplacianDEC PR #9 (steps M3 to M6) on branches
+`claude/project-thread-5o9s36`. Chris answered the open questions on
+2026-12-04; the answers are under "Decisions" at the end and are folded into
+the steps. Items marked *Open* below are follow-ups; *Done* notes record
+where the implementation differs from the plan.
 
 ---
 
@@ -202,7 +206,7 @@ In 2D, k = 1 is both rows "1" and "n−1": the physics key picks the reading
 
 Branch and PR in DecLib.
 
-- [ ] `include/declib/geometry/material.hpp` (generic layer, no `stag::`):
+- [x] `include/declib/geometry/material.hpp` (generic layer, no `stag::`):
   - `CoefficientFunction = std::function<Real(std::span<const Real> x)>`.
   - `enum class CoefficientAverage { Point, Arithmetic, Harmonic, Layered }`.
   - `class Material`: built from a function (`Material::from_function(G, f,
@@ -221,24 +225,25 @@ Branch and PR in DecLib.
     `NMinusOneForm`, reusing `FieldKind`); `pair_weights` then picks the
     component per stratum. Using a tensor Material on a degree-0 or
     degree-n star throws.
-- [ ] Diamond quadrature in the structured backend (`src/stag/material.*`):
+- [x] Diamond quadrature in the structured backend (`src/stag/material.*`):
   tensor-product Gauss over σ × (⋆σ ∩ M) per stratum, with half diamonds at
   physical boundaries and wrap-around on periodic axes; owned entries
   computed per rank, ghosts filled by the usual local-vector scatter.
   For `from_cells`, exact cell-wise sums (no quadrature). A virtual on
   `Geometry` (`pair_average(...)`) keeps the entry point generic so DMPlex
   can implement it later on simplicial diamonds.
-- [ ] `HodgeStar::create(domain, scheme, std::shared_ptr<const Material>
+  *Done:* in `src/stag/uniform_geometry.cpp` (`UniformGeometry::pair_average`). Layered averages also take `MaterialOptions::series` (`MaterialSeries::Straight`/`Twisted`): a coefficient that enters inverted is in series along the twisted member (found by the 1D layered eigen tests, see the theory page).
+- [x] `HodgeStar::create(domain, scheme, std::shared_ptr<const Material>
   material = nullptr)` (decided: an optional argument on the existing star,
   no separate class; default average `Layered`): multiply the existing `scale_num` by w̄ (one extra
   ghosted Vec, product cached in the Material per degree and mapping).
   `material()` accessor; `name()` becomes `star1[eps]` when weighted;
   `is_diagonal()` unchanged; `inverse()` stays exact. Non-diagonal schemes
   keep throwing.
-- [ ] Python bindings: `declib.Material.from_function(manifold, f,
+- [x] Python bindings: `declib.Material.from_function(manifold, f,
   average="layered")`, `from_cells`, `constant`; `HodgeStar(space, scheme,
   material=None)`.
-- [ ] Tests (GoogleTest on 1, 2, 4 ranks, plus pytest):
+- [x] Tests (GoogleTest on 1, 2, 4 ranks, plus pytest):
   w ≡ 1 bitwise equal to the plain star; w ≡ c gives c⋆; inverse and
   ⋆_w⋆_w = ±w̄² to round-off; positivity of ⟨u, ⋆_w u⟩; each average of a
   smooth w converges at order 2 to w at the pair centre; `Layered` exact on
@@ -251,7 +256,7 @@ mapping in 1D/2D/3D, and the tests above pass in CI.
 
 ## Step M2 (DecLib): weighted derived operators, boundary star, output, docs
 
-- [ ] `struct MaterialSet` (a Material, or none, per degree 0..n) and
+- [x] `struct MaterialSet` (a Material, or none, per degree 0..n) and
   overloads `codifferential(space, const MaterialSet&, scheme)`,
   `hodge_laplacian(space, const MaterialSet&, scheme)` and
   `mass(space, const MaterialSet&, scheme)` that use ⋆_{w_j} for the right
@@ -260,11 +265,13 @@ mapping in 1D/2D/3D, and the tests above pass in CI.
   Existing signatures keep their meaning (all weights 1).
 - [ ] `BoundaryHodgeStar` with a Material (boundary diamonds), so weighted
   natural data can be converted the same way as now.
+  *Open:* not needed by the solver (its natural data go through the weighted stars); listed in DecLib `TODO.md`.
 - [ ] `CheckpointFile`: save a Material's per-degree pair weights and its
   point values at cell centres as CellField datasets, with the average kind
   as an attribute; `declib.post` reads them so coefficient fields can be
   plotted next to solutions.
-- [ ] Read coefficients back: `Material::from_checkpoint(G, file, name,
+  *Open:* the solver saves `Material::cell_values()` as forms (`coefficient_<name>_<j>`), which `declib.post` reads; pair weights are not saved.
+- [x] Read coefficients back: `Material::from_checkpoint(G, file, name,
   average)` loads a coefficient saved in a `CheckpointFile`, as per-primal-
   n-cell values (piecewise constant, goes through `from_cells`) or as vertex
   values (a straight 0-form, multilinearly interpolated, goes through
@@ -277,17 +284,19 @@ mapping in 1D/2D/3D, and the tests above pass in CI.
   Tests: write/read round trip bit for bit on 1, 2, 4 ranks (different
   rank counts for write and read), prolongation from a coarse file, and
   mesh-mismatch errors.
-- [ ] Tests: weighted Laplacian against a hand-assembled
+  *Done:* no separate `write_coefficient` helper: save `Material::cell_values()` (or any 0-form) with `CheckpointFile::save`.
+- [x] Tests: weighted Laplacian against a hand-assembled
   `d^T M_{k+1} d + M_k d M_{k-1}^{-1} d^T M_k` (row-scaled) for all n, k,
   orientations, mappings and BC kinds; weighted star conjugation (0.4);
   a 1D two-layer Poisson problem (k = 0 and k = 1) solved exactly with
   `Layered`; the smooth-weight weighted Laplacian of a smooth form converges
   at order 2 in the interior.
-- [ ] Docs: user-guide page "Materials" (building a Material, averages,
+- [x] Docs: user-guide page "Materials" (building a Material, averages,
   interfaces on primal faces, examples); a theory subsection on weighted
   inner products, the diamond averages and diagonal tensors; reading
   coefficients from checkpoints; update the README status list and DecLib
   `TODO.md`.
+  *Done:* a "Material Hodge star" section of the linear-operators page rather than its own page.
 
 Done when: the weighted operators and the boundary star are in DecLib main
 with tests and docs, and HodgeLaplacianDEC can build against them.
@@ -297,7 +306,7 @@ with tests and docs, and HodgeLaplacianDEC can build against them.
 CI pins `HODGE_DECLIB_GIT_TAG` to the DecLib M2 branch until it merges, then
 back to main (as with DecLib #15).
 
-- [ ] `include/hodge/coefficient.hpp`: `CoefficientSpec` types, each with
+- [x] `include/hodge/coefficient.hpp`: `CoefficientSpec` types, each with
   value, gradient and Hessian at a point (the manufactured forcing needs
   them; see M4):
   - `constant` (value);
@@ -317,31 +326,36 @@ back to main (as with DecLib #15).
   grid planes on **every** refinement level (otherwise the run is rejected,
   or allowed with `allow_misaligned: true` for staircase studies, which then
   skip rate assertions).
-- [ ] `ProblemSpec::physics` and `ProblemSpec::coefficients`, keyed by
+  *Done:* split into `coefficient_spec.hpp` (user-facing, part of ProblemSpec) and `coefficient.hpp` (Weights, WeightedExact). Not done: the trig option forcing zero normal derivatives; misaligned runs are accepted but their rates are not special-cased.
+- [x] `ProblemSpec::physics` and `ProblemSpec::coefficients`, keyed by
   physical name (0.6) and mapped to lower/mass/upper (with reciprocals and
   the 2D tensor reading) in one tested function; the average defaults to
   `layered`. All names missing means all weights 1, which must reproduce
   today's results bit for bit (test).
-- [ ] Operators: `PrimalOperator::DecLib` uses
+  *Done:* physics lives in `CoefficientsSpec`; the tensor reading is part of each slot (`Slot::reading`).
+- [x] Operators: `PrimalOperator::DecLib` uses
   `declib::hodge_laplacian(space, materials)` with rows scaled by the
   weighted mass; `PrimalOperator::Composed` uses weighted M_j; the mixed
   formulation uses weighted M_{k-1}, M_k (it never inverts a star, so it
   stays the preferred cross-check). `inner_product_weights()` takes the mass
   Material. Primal == mixed to round-off stays a test.
-- [ ] Harmonic null spaces: harmonic forms are now ker d ∩ ker(d^T M_k);
+- [x] Harmonic null spaces: harmonic forms are now ker d ∩ ker(d^T M_k);
   their dimension (Betti numbers) does not change but the vectors do, so
   the null-space basis is computed with the weighted M_k.
-- [ ] `hodge-cli` options: `-hodge_physics`, `-hodge_coef_<name>` (type and
+  *Done:* pointwise for k = n, MINRES correction h0 + dφ for 0 < k < n.
+- [x] `hodge-cli` options: `-hodge_physics`, `-hodge_coef_<name>` (type and
   parameters, e.g. `-hodge_coef_permittivity`) and `-hodge_coef_average`, written by `hodge-flow` into the
   options file like the rest of the config.
-- [ ] Generic layers stay backend free: coefficients reach DecLib only
+  *Done:* also `-hodge_coef_allow_misaligned`; tensors separate entries with `|`.
+- [x] Generic layers stay backend free: coefficients reach DecLib only
   through `Material`, built by the mesh factory from the spec.
 
 ## Step M4 (HodgeLaplacianDEC): weighted manufactured solutions, source convergence
 
-- [ ] Weighted forcing, evaluated pointwise at quadrature points (DecLib's
+- [x] Weighted forcing, evaluated pointwise at quadrature points (DecLib's
   `de_rham` with a `FormFunction`), using exact derivatives of the
   `ManufacturedForm` and the coefficient's value, gradient and Hessian:
+  *Done:* jets (value, gradient, Hessian) in `WeightedExact`.
 
       L_w u = w_k^{-1}( w_{k+1} δdu − i_{∇w_{k+1}} du )
               + d[ w_{k-1}^{-1}( w_k δu − i_{∇w_k} u ) ]
@@ -353,34 +367,39 @@ back to main (as with DecLib #15).
   are constant.
   Diagonal tensors enter componentwise (K ∇u, K^{-1} on fluxes), with the
   divergence/curl of K-weighted proxies by the product rule per component.
-- [ ] Right-hand side M_k f; weighted inhomogeneous data: natural data
+- [x] Right-hand side M_k f; weighted inhomogeneous data: natural data
   tr(w_k ⋆u) and tr(w_{k+1} ⋆du) through `de_rham_boundary`, essential data
   tr u and tr δ_w u, the affine codifferential terms with weighted stars.
-- [ ] Natural BCs on dual-hosted forms via v = ⋆_{w_k} u with the reciprocal,
+- [x] Natural BCs on dual-hosted forms via v = ⋆_{w_k} u with the reciprocal,
   reversed weights (0.4).
-- [ ] Convergence matrix: the existing CTest matrix (n, k, orientation,
+  *Done:* the solved form v is manufactured directly with the solved-frame weights (reciprocal, reversed).
+- [x] Convergence matrix: the existing CTest matrix (n, k, orientation,
   mapping, BC, formulation, homogeneous/inhomogeneous) runs once more with a
   smooth "all three weights vary" scenario at a contrast of about 10,
   asserting the same thresholds as now (order 2 with the known boundary
   exceptions). To keep CTest near its current ~4 minutes, it uses the
   coarse levels; the full set (contrasts 1, 10, 1000; each average) is a
   `hodge-flow` sweep (`sweeps/material-source.yaml`).
+  *Done:* `Coefficient.ConvergenceMatrix` (114 cases, contrast about 2, primal and mixed, tensors where allowed). The half-cell class is measured from 64 cells in 1D/2D (pre-asymptotic at 16). Contrast 1000 and the per-average sweep are not in `sweeps/material-source.yaml` yet.
 - [ ] Tensor cases: constant anisotropic tensors (exact scaling per axis of
   box modes) and smooth per-axis tensors, for the degree-1 and (n−1) slots,
   both 2D readings; order 2.
+  *Open:* smooth per-axis tensors run in the convergence matrix (both 2D readings via diffusion and electromagnetics); the constant-anisotropic exact-scaling test is not written.
 - [ ] Interface cases: 1D two- and three-layer problems with exact
   piecewise-smooth solutions (k = 0 and k = 1, both orientations, all BCs),
   and a 2D/3D layered case separable along the layered axis; assert order 2
   with `Layered`, record the other averages.
+  *Open:* source problems take only smooth coefficients (layers, box and checkpoint are rejected with a SpecError); piecewise-smooth manufactured solutions are a follow-up. Layered media are covered by eigen self-convergence.
 
 ## Step M5 (HodgeLaplacianDEC): coefficient eigenproblem
 
-- [ ] SLEPc setup unchanged in shape: GHEP with the weighted mass; the mixed
+- [x] SLEPc setup unchanged in shape: GHEP with the weighted mass; the mixed
   shell uses M_k^{1/2} (still diagonal).
-- [ ] Rescale the heuristics that assumed unit weights: the infinite-
+- [x] Rescale the heuristics that assumed unit weights: the infinite-
   eigenvalue filter (now 10·4n/h²) and default `nev`/target use a bound with
   max(w_{k+1}/w_k, w_k/w_{k-1}) over the grid (Gershgorin-style); the
   repeated-eigenvalue deflation check stays.
+  *Done:* the bound uses the extreme ratios of weighted to unweighted inner-product diagonals.
 - [ ] References with exact spectra:
   - constant weights: the δd branch scales by w_{k+1}/w_k and the dδ branch
     by w_k/w_{k-1}, exactly, so box spectra and Betti zero-mode counts are
@@ -390,21 +409,24 @@ back to main (as with DecLib #15).
     finder in the test, for k = 0 and k = 1, both orientations, all BCs;
   - 2D/3D layered in one axis for k = 0 and k = n (separable: λ = λ_1D +
     box eigenvalues of the other axes).
-- [ ] Smooth weights (no closed form): self-convergence against the next
+  *Open:* constant weights done (`weighted_exact_modes()`, eigenvalues order 2, mixed-component eigenspaces converge at order 2). The 1D transcendental and separable layered references are not written; layered media are checked by self-convergence instead.
+- [x] Smooth weights (no closed form): self-convergence against the next
   finer level, observed order from three levels, expected 2. Eigenvectors
   via subspace angles against the finest level (they are no longer exact).
-- [ ] Zero modes still equal Betti numbers for every weighting; no spurious
+  *Done:* also layered media; eigenvector errors are not computed (NaN) for variable weights. Rates are measured on 32/64/128 (2D) and 64/128/256 (1D) cells, where near-degenerate eigenvalues have separated.
+- [x] Zero modes still equal Betti numbers for every weighting; no spurious
   modes (counted below the first nonzero reference eigenvalue).
-- [ ] 3D tests stay at 6³/12³ like now; contrast-1000 cases only in sweeps.
+- [x] 3D tests stay at 6³/12³ like now; contrast-1000 cases only in sweeps.
 
 ## Step M6 (HodgeLaplacianDEC): workflow, output, plots, docs
 
-- [ ] JSON Schema: `physics` and a `coefficients` block keyed by physical
+- [x] JSON Schema: `physics` and a `coefficients` block keyed by physical
   name, each `{type: constant|trig|layers|box|checkpoint, ...}` or a
   per-axis list for tensors, plus `average` (default `layered`);
   `hodge-flow generate` rejects names the physics/degree does not use,
   tensors where 0.6 forbids them, periodic-axis violations and misaligned
   interfaces (unless allowed). Example:
+  *Done:* coefficients are numbers, strings in the hodge-cli grammar, or per-axis lists, with `physics`, `average` and `allow_misaligned` inside the `coefficients` block; hodge-flow checks names, tensors and source smoothness.
 
   ```yaml
   physics: electromagnetics
@@ -415,21 +437,24 @@ back to main (as with DecLib #15).
       - {type: layers, axis: x, interfaces: [0.5], values: [1.0, 10.0]}
   ```
 
-- [ ] Output: `/hodge` attributes record the coefficient spec (as JSON) and
+- [x] Output: `/hodge` attributes record the coefficient spec (as JSON) and
   the average; the Materials are saved through `CheckpointFile` (M2) on
   every level; convergence datasets gain the contrast. Nothing goes to CSV
   except what `hodge-flow collect` already writes.
+  *Done:* `physics` and `coefficients` (the summary string) attributes, `coefficient_<name>_<j>` forms on every level; no contrast dataset.
 - [ ] Plots: `hodge-flow plot` shows the coefficient field next to the
   solution / eigenmodes (matplotlib 1D/2D, pyvista 3D), and rate plots group
   by average and contrast.
-- [ ] Sweeps: `sweeps/material-source.yaml`, `sweeps/material-eigen.yaml`.
+  *Open:* `<run>-coefficients` figures in 1D/2D and self-convergence-aware spectrum plots are done; 3D coefficient views (pyvista) and rate plots grouped by average and contrast are not.
+- [x] Sweeps: `sweeps/material-source.yaml`, `sweeps/material-eigen.yaml`.
 - [ ] Docs (Sphinx, warnings as errors): theory section "Material
   coefficients" (0.1 to 0.5 above, with the exact proxy table for every n,
   k and orientation, weighted BCs, the diamond averages and why `Layered`,
   expected rates); user-guide config reference regenerated from the schema;
   an example page with figures from real runs (2D two-layer eigenmodes, a
   3D inclusion source solve, a rate plot comparing averages).
-- [ ] Update `TODO.md` status and this file as items finish.
+  *Open:* theory page `docs/theory/coefficients.rst`, CLI options, workflow and results-file docs done; the example page with figures from real runs is not.
+- [x] Update `TODO.md` status and this file as items finish.
 
 ---
 

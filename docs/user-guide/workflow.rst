@@ -38,6 +38,24 @@ A configuration describes one problem and its convergence study:
    refinement: {levels: 4, factor: 2}
    solver_options: {hodge_mixed_ksp_rtol: 1.0e-12}   # any PETSc/SLEPc option, without the dash
 
+Material coefficients go in ``coefficients`` (:doc:`../theory/coefficients`):
+a ``physics`` and physically named coefficients, each a number (a constant),
+a string in hodge-cli's grammar (:doc:`cli`) or, for a diagonal tensor, a
+list of one entry per axis:
+
+.. code-block:: yaml
+
+   coefficients:
+     physics: electromagnetics    # diffusion | electromagnetics
+     permittivity: ["layers:x:0.5:1,4", 2]
+     permeability: 3
+     average: layered             # layered | arithmetic | harmonic | point
+
+``hodge-flow validate`` checks that every name enters the problem, that
+tensors have one entry per axis where a tensor is allowed, and that source
+problems use constant or trig coefficients. ``sweeps/material-source.yaml``
+and ``sweeps/material-eigen.yaml`` are the coefficient matrices.
+
 An eigenproblem replaces ``boundary_data`` (eigenproblems always use
 homogeneous conditions) with ``eigen: {count: 10}``. The schema,
 ``python/hodge_flow/hodge-run.schema.json``, holds every field's type, default

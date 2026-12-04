@@ -1,0 +1,38 @@
+# Coefficient eigenproblems (tests/test_coefficient.cpp, CoefficientEigen.*):
+# constant coefficients (exact split spectra), smooth coefficients and
+# layered media with a diagonal tensor (self-convergence: each level against
+# the next, so 4 levels give 2 rates), on 2D boxes with four boundary sets.
+#
+#   hodge-flow generate sweeps/material-eigen.yaml -o configs/material-eigen
+#   hodge-flow run configs/material-eigen -r results/material-eigen -j 4
+#   hodge-flow collect results/material-eigen --plots
+base:
+  problem: eigen
+  dimension: 2
+  eigen: {count: 6}
+  mesh: {cells: 16}
+  refinement: {levels: 4}
+sweeps:
+  # Electromagnetics on straight 1-forms (E).
+  - base: {degree: 1}
+    vary:
+      coefficients:
+        - {physics: electromagnetics, gauge: 2, permittivity: 3, permeability: 7}
+        - {physics: electromagnetics,
+           permittivity: "trig:2:0.5,6.283185307179586,6.283185307179586,0,0.3,0.4,0",
+           permeability: "trig:3:1,6.283185307179586,6.283185307179586,0,0.2,0.9,0"}
+        - {physics: electromagnetics, permittivity: ["layers:x:0.5:1,4", "layers:x:0.5:2,8"],
+           permeability: "layers:y:0.25,0.75:1,10,1"}
+      formulation: [primal, mixed]
+      boundary: &bc2
+        - {x: periodic, y: periodic}
+        - {x: essential, y: essential}
+        - {x: natural, y: natural}
+        - {x: {low: essential, high: natural}, y: {low: natural, high: essential}}
+  # Diffusion of a scalar (straight 0-forms): a two-layer conductor with an inclusion.
+  - base: {degree: 0}
+    vary:
+      coefficients:
+        - {physics: diffusion, density: 2, conductivity: 5}
+        - {physics: diffusion, conductivity: "layers:x:0.5:1,10", density: "box:0.25,0.25:0.75,0.5:3:1"}
+      boundary: *bc2
