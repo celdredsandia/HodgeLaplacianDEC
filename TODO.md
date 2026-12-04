@@ -330,7 +330,8 @@ Done in PR "Step 2: source solver" (branch `claude/step2-source-solver`).
 
 ### 4.1 Run configs and schema
 
-- [ ] YAML run config, one per simulation, e.g.:
+- [x] YAML run config, one per simulation (`hodge-flow template` prints
+      the full commented template), e.g.:
 
   ```yaml
   problem: eigen            # source | eigen
@@ -346,44 +347,48 @@ Done in PR "Step 2: source solver" (branch `claude/step2-source-solver`).
   boundary:                 # per face; periodic is per axis
     x: periodic
     y: {low: essential, high: natural}
-  manufactured: sine_product   # source problems
-  eigen: {count: 20, target: 0.0}
+  manufactured: trig          # source problems
+  boundary_data: inhomogeneous
+  # eigen: {count: 20}        # eigen problems
   refinement: {levels: 5, factor: 2}
-  solver_options: {ksp_type: minres, pc_type: fieldsplit}   # passed as PETSc options
-  output: {file: results.h5, fields: true}   # HDF5 results file (CheckpointFile) + XDMF
+  solver_options: {hodge_mixed_ksp_rtol: 1.0e-12}   # passed as PETSc options
+  output: true              # results.h5 (CheckpointFile) + results.xmf in the run folder
   ```
 
-- [ ] `schema/hodge-run.schema.json` (JSON Schema 2020-12) as the single source
+- [x] `python/hodge_flow/hodge-run.schema.json` (JSON Schema 2020-12) as the single source
       of truth: types, enums, defaults, and cross-field rules (a periodic
       axis can't carry essential/natural data, `degree ≤ dimension`, cell
       count length matches `dimension`, eigen-only and source-only fields).
-- [ ] The C++ side does **not** parse YAML: `hodge-flow` turns a config into a
+- [x] The C++ side does **not** parse YAML: `hodge-flow` turns a config into a
       PETSc options file and `hodge-cli` reads only PETSc options
       (`-hodge_dim`, `-hodge_k`, `-hodge_orientation`, `-hodge_bc_x_low`, …),
       so the CLI stays usable on its own.
 
 ### 4.2 `hodge-flow` (Python CLI)
 
-- [ ] `hodge-flow generate SWEEP.yaml -o DIR`: expands a sweep spec (a base
+- [x] `hodge-flow generate SWEEP.yaml -o DIR`: expands a sweep spec (a base
       config plus lists of values per field, and include/exclude rules) into
       one config per combination, validates each against the schema, drops
       invalid combinations with a report, names files deterministically
       (readable stem plus a short hash).
-- [ ] `hodge-flow generate --template` / `schema-doc`: write a commented
+- [x] `hodge-flow template` / `hodge-flow schema [--rst]`: write a commented
       template config from the schema's defaults and descriptions.
-- [ ] `hodge-flow validate CONFIG...`: schema and semantic checks with clear
+- [x] `hodge-flow validate CONFIG...`: schema and semantic checks with clear
       messages.
-- [ ] `hodge-flow run CONFIG... [--jobs N] [--mpi N] [--dry-run]`: writes
+- [x] `hodge-flow run CONFIG... [--jobs N] [--mpi N] [--dry-run]`: writes
       the PETSc options file, launches `hodge-cli` locally in parallel or
       under `mpiexec`, one results folder per run containing the config, the
       options file, the log, outputs, timings, and DecLib/HodgeLaplacianDEC git
       hashes; skips runs whose results are up to date (resume). Slurm/batch
       submission later.
-- [ ] `hodge-flow collect RESULTS_DIR`: reads the `/hodge` attributes and
+- [x] `hodge-flow collect RESULTS_DIR`: reads the `/hodge` attributes and
       `/hodge/convergence` of each run's results file (h5py), merges them into
-      one table, computes observed rates, and calls the plotting.
-- [ ] pytest for generation, validation, options-file translation and collect.
-- [ ] Ship sweep specs that reproduce the step 2 and 3 convergence studies.
+      one table, computes observed rates, and calls the plotting
+      (`summary.json`, `summary.md`, `plots/`).
+- [x] pytest for generation, validation, options-file translation and collect
+      (CTest `hodge_flow`, end to end with hodge-cli).
+- [x] Ship sweep specs that reproduce the step 2 and 3 convergence studies
+      (`sweeps/step2-source.yaml`, `sweeps/step3-eigen.yaml`).
 
 ### 4.3 Output from the C++ side
 
@@ -392,21 +397,31 @@ All output goes through DecLib's `CheckpointFile` (HDF5) and
 
 - [x] Source problem: results file with meshes, fields, proxies and the
       convergence data (step 2, `output.hpp`).
-- [ ] Eigenproblem: spectra (computed and exact eigenvalues per level) under
+- [x] Eigenproblem: spectra (computed and exact eigenvalues per level) under
       `/hodge/spectrum` and eigenforms as forms (or a series indexed by mode).
 - [x] Reconstruction of cochains to point values for plotting: DecLib's
       `ProxyReconstruction` (cell-centre proxies are saved for 0 < k < n).
-- [ ] The reconstructed-field error, from the same proxies.
+- [x] The reconstructed-field error: hodge-cli saves the exact field at the
+      cell centres (`exact_field_<j>`), and `hodge-flow collect` compares
+      it with `declib.post.proxy` of the solution (`field_error_l2`,
+      `field_error_max` and their rates; order 2).
 
 ### 4.4 Plotting (Python)
 
-- [ ] matplotlib, 1D: computed vs exact solution and eigenmodes, pointwise
+Field plots (solutions, errors, eigenforms on the mesh) go through DecLib's
+`declib.post` (loader `load_form`/`load_mesh`/`list_forms`, densities and
+proxies, `plot_1d`, `plot_scalar_2d`, `plot_vector_2d`, `plot_scalar_3d`,
+`plot_vector_3d`, animations, mesh plots; Chris, 2026-12-03; DecLib PRs
+23-26). hodge-flow reads only the `/hodge` tables itself; `collect --fields`
+and `hodge-flow plot` make the field figures.
+
+- [x] matplotlib, 1D: computed vs exact solution and eigenmodes, pointwise
       error.
-- [ ] matplotlib, 2D: `pcolormesh` for scalar proxies, `quiver`/`streamplot`
-      for vector proxies, error maps.
-- [ ] pyvista, 3D: slices, isosurfaces, glyphs for vector proxies,
-      eigenmode galleries, off-screen rendering for CI and docs.
-- [ ] Convergence plots: log-log error vs h with reference slopes 2 and 4;
+- [x] matplotlib, 2D: `pcolormesh` for scalars, magnitude with arrows for
+      vector proxies, error maps.
+- [x] pyvista, 3D: slices for scalars, glyphs for vector proxies,
+      eigenmode galleries, off-screen rendering for CI.
+- [x] Convergence plots: log-log error vs h with reference slopes 2 and 4;
       spectrum plots (computed vs exact eigenvalues, relative error per mode).
 
 ---

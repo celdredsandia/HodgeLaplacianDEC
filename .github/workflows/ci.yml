@@ -23,7 +23,8 @@ jobs:
     env:
       OMP_NUM_THREADS: "1"
       OMP_PROC_BIND: "false"
-      # DecLib branch, tag or commit to build against.
+      # DecLib branch, tag or commit to build against (its python/ folder
+      # also provides declib.post for the hodge-flow field tests).
       HODGE_DECLIB_GIT_TAG: main
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +37,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libopenmpi-dev openmpi-bin gfortran liblapack-dev libblas-dev libgtest-dev ninja-build pkg-config
+            libopenmpi-dev openmpi-bin gfortran liblapack-dev libblas-dev libgtest-dev ninja-build pkg-config \
+            libosmesa6 libegl1
+
+      - name: Install hodge-flow's Python dependencies
+        run: python -m pip install numpy h5py pyyaml "jsonschema>=4.18" matplotlib pyvista pytest
 
       - name: Install the PETSc cache
         run: |
@@ -51,7 +56,8 @@ jobs:
             -DCMAKE_C_COMPILER=mpicc -DCMAKE_CXX_COMPILER=mpicxx \
             -DHODGE_MPIEXEC_PREFLAGS=--oversubscribe \
             -DDECLIB_ENABLE_HDF5=ON \
-            -DHODGE_DECLIB_GIT_TAG="$HODGE_DECLIB_GIT_TAG"
+            -DHODGE_DECLIB_GIT_TAG="$HODGE_DECLIB_GIT_TAG" \
+            -DPython3_EXECUTABLE="$(which python)"
 
       - name: Build
         run: cmake --build build -j

@@ -74,3 +74,17 @@ breathe_projects = {"HodgeLaplacianDEC": str(DOXYGEN_XML)}
 breathe_default_project = "HodgeLaplacianDEC"
 breathe_default_members = ("members",)
 breathe_show_include = False
+
+# -- hodge-flow configuration reference -------------------------------------
+# Generated from the JSON Schema, the single source of truth for run
+# configurations, into a file the workflow guide includes.
+
+import sys
+
+sys.path.insert(0, str(DOCS_DIR.parent / "python"))
+from hodge_flow import config as _hodge_flow_config  # noqa: E402
+
+_generated = DOCS_DIR / "user-guide" / "_generated"
+_generated.mkdir(exist_ok=True)
+(_generated / "config-reference.rst").write_text(_hodge_flow_config.reference_rst())
+(_generated / "config-template.yaml").write_text(_hodge_flow_config.template())

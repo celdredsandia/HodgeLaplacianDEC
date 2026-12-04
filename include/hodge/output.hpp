@@ -8,12 +8,16 @@
  * groups, written through the file's PETSc HDF5 viewer.
  *
  * **Layout** (version 1, on top of DecLib's layout):
- * - `/hodge` carries the attributes `hodge_format_version` (1), `summary`
+ * - `/hodge` carries the attributes `hodge_format_version` (1),
+ *   `hodge_version` and `hodge_revision` (the git revision the library was
+ *   configured from, or `unknown`), `summary`
  *   (ProblemSpec::summary()), `problem`, `dimension`, `degree`,
  *   `orientation`, `mapping`, `formulation`, `operator`, `matrix_free`,
  *   `boundary` (per axis, for example `x:essential/natural;y:periodic`),
  *   `boundary_data`, `levels`, and `solved_form`: `u`, or `star_u` when
- *   the plan solves for \f$\star u\f$.
+ *   the plan solves for \f$\star u\f$, and `field_kind`: how the proxies
+ *   read the saved forms (`one_form` for 1-forms in 2D, otherwise
+ *   `components`; see ManufacturedForm::field_kind()).
  * - `/hodge/convergence` holds one dataset per SourceResult member, one
  *   entry per level: `level`, `dofs`, `harmonic`, `iterations` and `reason`
  *   as integers; `h`, `error_max`, `error_l2`, `error_l2_d` and
@@ -25,7 +29,10 @@
  *   \f$0 < k < n\f$, their point values at cell centers
  *   (declib::reconstruct_proxy()) are saved as `solution_proxy_<j>`,
  *   `exact_proxy_<j>` and `error_proxy_<j>`, so that write_xdmf() can show
- *   them.
+ *   them. `exact_field_<j>` holds the exact solved form evaluated at the
+ *   cell centers, in the same space as the proxies (for every k), so that
+ *   the error of the reconstructed field can be measured
+ *   (`hodge-flow collect`, with declib.post).
  *
  * Eigenproblems (eigen_study()) write, instead of the convergence group and
  * the fields above:

@@ -49,6 +49,47 @@ if(TARGET PkgConfig::SLEPc)
                                  -hodge_eigen_count 6 -hodge_solve)
   set_tests_properties(cli_eigen PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" PASS_REGULAR_EXPRESSION "angle_r")
 endif()
+# hodge-flow (Python): unit tests, and end-to-end runs of hodge-cli when it can
+# write results files and solve eigenproblems.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+  execute_process(COMMAND ${Python3_EXECUTABLE} -c "import pytest, yaml, jsonschema, h5py, numpy, matplotlib"
+                  RESULT_VARIABLE HODGE_FLOW_DEPS OUTPUT_QUIET ERROR_QUIET)
+  if(HODGE_FLOW_DEPS EQUAL 0)
+    # declib.post (field errors and field plots) is pure Python in DecLib's
+    # python/ folder: use the DecLib source tree when it has it.
+    set(HODGE_DECLIB_PYTHON_DIR "" CACHE PATH "DecLib's python/ folder (for declib.post); found from the DecLib sources if empty")
+    set(hodge_declib_python "${HODGE_DECLIB_PYTHON_DIR}")
+    if(NOT hodge_declib_python)
+      foreach(dir "${DECLIB_SOURCE_DIR}" "${declib_SOURCE_DIR}")
+        if(dir AND EXISTS "${dir}/python/declib/post/__init__.py")
+          set(hodge_declib_python "${dir}/python")
+          break()
+        endif()
+      endforeach()
+    endif()
+    set(hodge_flow_path "${PROJECT_SOURCE_DIR}/python")
+    if(hodge_declib_python)
+      string(APPEND hodge_flow_path ":${hodge_declib_python}")
+      message(STATUS "HodgeLaplacianDEC: hodge-flow tests use declib.post from ${hodge_declib_python}")
+    else()
+      message(STATUS "HodgeLaplacianDEC: declib.post not found; hodge-flow field tests will be skipped "
+                     "(set HODGE_DECLIB_PYTHON_DIR)")
+    endif()
+    set(hodge_flow_env "OMP_NUM_THREADS=1" "MPLBACKEND=Agg" "PYTHONPATH=${hodge_flow_path}")
+    if(DECLIB_PETSC_HAS_HDF5 AND TARGET PkgConfig::SLEPc)
+      list(APPEND hodge_flow_env "HODGE_CLI=$<TARGET_FILE:hodge-cli>")
+    endif()
+    add_test(NAME hodge_flow
+             COMMAND ${Python3_EXECUTABLE} -m pytest -q -p no:cacheprovider ${PROJECT_SOURCE_DIR}/python/tests
+             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(hodge_flow PROPERTIES ENVIRONMENT "${hodge_flow_env}")
+  else()
+    message(STATUS "HodgeLaplacianDEC: hodge-flow tests disabled "
+                   "(needs pytest, pyyaml, jsonschema, h5py, numpy and matplotlib)")
+  endif()
+endif()
+
 add_test(NAME docs_bc_table_in_sync
          COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hodge-cli> -DREF=${PROJECT_SOURCE_DIR}/docs/theory/bc-table.md
                  -P ${PROJECT_SOURCE_DIR}/cmake/check_bc_table.cmake)

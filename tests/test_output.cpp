@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include <declib/io/checkpoint.hpp>
+#include <declib/operators/proxy.hpp>
 
 #include "common.hpp"
 
@@ -94,6 +96,7 @@ TEST(Output, ResultsFileRoundTrips)
         }
 
         // Fields of every level, on the rebuilt mesh and on a freshly built one.
+        std::vector<Real> field_errors;
         for (int level = 0; level < spec.levels; ++level) {
             const std::string j = std::to_string(level);
             const auto P = DiscreteProblem::build(spec, level, PETSC_COMM_WORLD);
@@ -114,7 +117,16 @@ TEST(Output, ResultsFileRoundTrips)
             const bool proxies = k > 0 && k < spec.dimension;
             const auto names = in->forms();
             EXPECT_EQ(std::count(names.begin(), names.end(), "solution_proxy_" + j), proxies ? 1 : 0);
+            // The exact field at the cell centers, close to the reconstruction of its projection.
+            const auto R = declib::ProxyReconstruction::create(P->V0, P->exact.field_kind());
+            const declib::Form field = in->load(R->range(), "exact_field_" + j);
+            declib::Form diff = declib::reconstruct_proxy(exact, P->exact.field_kind());
+            diff.axpy(-1, field);
+            EXPECT_GT(field.norm_max(), 0);
+            EXPECT_LT(diff.norm_max(), 0.5 * field.norm_max()) << j;
+            field_errors.push_back(diff.norm_max() / field.norm_max());
         }
+        EXPECT_GT(field_errors[0] / field_errors[1], 2.5) << "the reconstruction converges at second order";
         in->write_xdmf(path + ".xmf");
         in->close();
         PetscBarrier(nullptr);

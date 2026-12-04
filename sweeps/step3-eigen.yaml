@@ -1,0 +1,44 @@
+# The step 3 eigenproblem matrix (tests/test_eigen.cpp, Eigen.ConvergenceMatrix):
+# the lowest 8 modes (whole eigenspaces) for every n, k, orientation, mapping
+# and formulation on four boundary sets, on 16^n and 32^n cells (6^3 and 12^3
+# in 3D). 240 runs; mixed needs k >= 1.
+#
+#   hodge-flow generate sweeps/step3-eigen.yaml -o configs/step3
+#   hodge-flow run configs/step3 -r results/step3 -j 4
+#   hodge-flow collect results/step3 --plots
+base:
+  problem: eigen
+  eigen: {count: 8}
+  refinement: {levels: 2}
+sweeps:
+  - base: {dimension: 1, mesh: {cells: 16}}
+    vary: &products
+      degree: [0, 1, 2, 3]
+      orientation: [straight, twisted]
+      grid_mapping: [straight_on_primal, twisted_on_primal]
+      formulation: [primal, mixed]
+      boundary:
+        - {x: periodic}
+        - {x: essential}
+        - {x: natural}
+        - {x: {low: essential, high: natural}}
+    exclude: &no_mixed_0forms
+      - {formulation: mixed, degree: 0}
+  - base: {dimension: 2, mesh: {cells: 16}}
+    vary:
+      <<: *products
+      boundary:
+        - {x: periodic, y: periodic}
+        - {x: essential, y: essential}
+        - {x: natural, y: natural}
+        - {x: {low: essential, high: natural}, y: {low: natural, high: essential}}
+    exclude: *no_mixed_0forms
+  - base: {dimension: 3, mesh: {cells: 6}}
+    vary:
+      <<: *products
+      boundary:
+        - {x: periodic, y: periodic, z: periodic}
+        - {x: essential, y: essential, z: essential}
+        - {x: natural, y: natural, z: natural}
+        - {x: {low: essential, high: natural}, y: periodic, z: {low: natural, high: essential}}
+    exclude: *no_mixed_0forms

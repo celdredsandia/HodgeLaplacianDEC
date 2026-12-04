@@ -17,13 +17,17 @@ On top of DecLib's own layout (``/meshes`` and ``/forms``, described in
 DecLib's checkpointing guide), a results file has:
 
 ``/hodge`` (attributes)
-   ``hodge_format_version`` (1), ``summary`` (the one-line description the
+   ``hodge_format_version`` (1), ``hodge_version`` and ``hodge_revision``
+   (the git revision the library was configured from), ``summary`` (the
+   one-line description the
    CLI prints), ``problem``, ``dimension``, ``degree``, ``orientation``,
    ``mapping``, ``formulation``, ``operator``, ``matrix_free``, ``boundary``
    (per axis, for example ``x:essential/natural;y:periodic``),
    ``boundary_data``, ``levels``, and ``solved_form``: ``u``, or ``star_u``
    when natural conditions on a dual-hosted form make the solver work with
-   :math:`\star u` (see :doc:`../theory/discrete`).
+   :math:`\star u` (see :doc:`../theory/discrete`), and ``field_kind``: how
+   the saved forms are read as vectors, ``one_form`` for 1-forms in 2D and
+   ``components`` otherwise.
 ``/hodge/convergence`` (datasets, one entry per level)
    ``level``, ``dofs``, ``harmonic``, ``iterations`` and ``reason`` (integers,
    shape (levels, 1)); ``h``, ``error_max``, ``error_l2``, ``error_l2_d`` and
@@ -38,6 +42,10 @@ Meshes ``level_<j>`` and forms on them
    :math:`(n-1)`-forms, components otherwise) are saved as
    ``solution_proxy_<j>``, ``exact_proxy_<j>`` and ``error_proxy_<j>``;
    these, and the 0- and :math:`n`-forms, are what the XDMF file shows.
+   ``exact_field_<j>`` is the exact solved form evaluated at the cell
+   centres, in the same space as the proxies (for every :math:`k`), from
+   which ``hodge-flow collect`` measures the error of the reconstructed field
+   (:doc:`workflow`).
 
 Eigenproblems (``-hodge_problem eigen``, or ``hodge::eigen_study``) write
 the same ``/hodge`` attributes and, instead of the convergence group and the
