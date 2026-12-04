@@ -20,6 +20,7 @@ add_executable(hodge_tests
   test_bc_solve.cpp
   test_source.cpp
   test_output.cpp
+  test_eigen.cpp
 )
 target_link_libraries(hodge_tests PRIVATE Hodge::hodge GTest::gtest)
 
@@ -41,6 +42,12 @@ if(DECLIB_PETSC_HAS_HDF5)
                                   -hodge_bc_data inhomogeneous -hodge_cells 8 -hodge_levels 2 -hodge_solve
                                   -hodge_output cli_output.h5)
   set_tests_properties(cli_output PROPERTIES PASS_REGULAR_EXPRESSION "wrote cli_output.h5 and cli_output.xmf")
+endif()
+if(TARGET PkgConfig::SLEPc)
+  add_test(NAME cli_eigen COMMAND hodge-cli -hodge_problem eigen -hodge_dim 2 -hodge_k 1 -hodge_formulation mixed
+                                 -hodge_bc_x essential -hodge_bc_y periodic -hodge_cells 8 -hodge_levels 2
+                                 -hodge_eigen_count 6 -hodge_solve)
+  set_tests_properties(cli_eigen PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" PASS_REGULAR_EXPRESSION "angle_r")
 endif()
 add_test(NAME docs_bc_table_in_sync
          COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hodge-cli> -DREF=${PROJECT_SOURCE_DIR}/docs/theory/bc-table.md

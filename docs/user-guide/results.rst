@@ -39,6 +39,21 @@ Meshes ``level_<j>`` and forms on them
    ``solution_proxy_<j>``, ``exact_proxy_<j>`` and ``error_proxy_<j>``;
    these, and the 0- and :math:`n`-forms, are what the XDMF file shows.
 
+Eigenproblems (``-hodge_problem eigen``, or ``hodge::eigen_study``) write
+the same ``/hodge`` attributes and, instead of the convergence group and the
+fields above:
+
+``/hodge/spectrum`` (datasets; attributes ``levels`` and ``modes``)
+   ``level``, ``dofs``, ``harmonic``, ``zero_modes``, ``converged`` and
+   ``iterations`` (integers, one entry per level), ``h`` (doubles), and
+   ``exact``, ``computed``, ``subspace_error`` and ``vector_error``
+   (doubles, shape (levels, modes)). ``hodge::read_spectrum`` returns them
+   as ``EigenResult`` values.
+Meshes ``level_<j>`` and forms on them
+   ``mode_<j>_<i>``, the computed eigenforms in increasing order of
+   eigenvalue, normalized in the discrete :math:`L^2` inner product; for
+   :math:`0 < k < n` also ``mode_<j>_<i>_proxy``.
+
 Reading results
 ---------------
 

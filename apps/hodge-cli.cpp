@@ -5,19 +5,73 @@
 // Options (see include/hodge/options.hpp for the problem options):
 //   -hodge_describe   print the problem and how its boundary conditions are imposed (default)
 //   -hodge_bc_table   print the boundary-condition mapping table (Markdown) and exit
-//   -hodge_solve      solve the source problem on every refinement level and print errors and rates
+//   -hodge_solve      solve on every refinement level and print errors and rates: the source
+//                     problem, or with -hodge_problem eigen the lowest -hodge_eigen_count eigenpairs
 //   -hodge_output FILE.h5  with -hodge_solve, write meshes, fields and convergence data to an HDF5
 //                     results file (include/hodge/output.hpp) and an XDMF file FILE.xmf next to it
 #include <exception>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <petscsys.h>
+#ifdef HODGE_HAVE_SLEPC
+#include <slepcsys.h>
+#endif
 
 #include "hodge/hodge.hpp"
 
 namespace {
+
+// The source problem on every level: errors per level, then observed rates.
+void run_source(const hodge::ProblemSpec& spec, declib::CheckpointFile* file)
+{
+    std::vector<hodge::SourceResult> results;
+    PetscPrintf(PETSC_COMM_WORLD, "%6s %12s %10s %4s %12s %12s %12s %12s %6s\n", "level", "h", "dofs", "harm", "err_max",
+                "err_l2", "err_l2_d", "err_l2_delta", "its");
+    for (int level = 0; level < spec.levels; ++level) {
+        results.push_back(hodge::solve_source(spec, level, PETSC_COMM_WORLD, "hodge_", file));
+        const auto& r = results.back();
+        PetscPrintf(PETSC_COMM_WORLD, "%6d %12.4e %10" PetscInt_FMT " %4d %12.4e %12.4e %12.4e %12.4e %6" PetscInt_FMT "%s\n",
+                    r.level, (double)r.h, r.dofs, r.harmonic, (double)r.error_max, (double)r.error_l2,
+                    (double)r.error_l2_d, (double)r.error_l2_delta, r.iterations,
+                    r.reason > 0 ? "" : "  (not converged)");
+    }
+    const auto rates = hodge::observed_rates(results);
+    const auto rates_l2 = hodge::observed_rates(results, &hodge::SourceResult::error_l2);
+    for (std::size_t j = 0; j < rates.size(); ++j)
+        PetscPrintf(PETSC_COMM_WORLD, "rate %zu->%zu: max %.3f  l2 %.3f\n", j, j + 1, (double)rates[j],
+                    (double)rates_l2[j]);
+    if (file) hodge::write_results(*file, spec, results);
+}
+
+// The eigenproblem on every level: a summary per level, then each mode's
+// eigenvalues, errors and rates.
+void run_eigen(const hodge::ProblemSpec& spec, declib::CheckpointFile* file)
+{
+    std::vector<hodge::EigenResult> results;
+    PetscPrintf(PETSC_COMM_WORLD, "%6s %12s %10s %6s %6s %6s %6s\n", "level", "h", "dofs", "modes", "conv", "zero",
+                "betti");
+    for (int level = 0; level < spec.levels; ++level) {
+        results.push_back(hodge::solve_eigen(spec, level, PETSC_COMM_WORLD, "hodge_eigen_", file));
+        const auto& r = results.back();
+        PetscPrintf(PETSC_COMM_WORLD, "%6d %12.4e %10" PetscInt_FMT " %6zu %6d %6d %6d\n", r.level, (double)r.h, r.dofs,
+                    r.exact.size(), r.converged, r.zero_modes, r.harmonic);
+    }
+    if (file) hodge::write_spectrum(*file, results);
+    const auto& last = results.back();
+    PetscPrintf(PETSC_COMM_WORLD, "%4s %14s %14s %11s %11s %11s %7s %7s\n", "mode", "exact", "computed", "rel_err",
+                "angle", "vec_max", "rate", "angle_r");
+    for (std::size_t i = 0; i < last.exact.size(); ++i) {
+        const auto rate = hodge::eigen_rates(results, i);
+        const auto arate = hodge::eigen_rates(results, i, &hodge::EigenResult::subspace_error);
+        PetscPrintf(PETSC_COMM_WORLD, "%4zu %14.8f %14.8f %11.3e %11.3e %11.3e %7.2f %7.2f\n", i,
+                    (double)last.exact[i], (double)last.computed[i], (double)last.eigenvalue_error(i),
+                    (double)last.subspace_error[i], (double)last.vector_error[i],
+                    rate.empty() ? 0.0 : (double)rate.back(), arate.empty() ? 0.0 : (double)arate.back());
+    }
+}
 
 int run()
 {
@@ -45,26 +99,12 @@ int run()
         hodge::write_problem(*file, spec, plan.hodge_dual);
     }
 
-    std::vector<hodge::SourceResult> results;
-    PetscCall(PetscPrintf(PETSC_COMM_WORLD, "%6s %12s %10s %4s %12s %12s %12s %12s %6s\n", "level", "h", "dofs", "harm",
-                          "err_max", "err_l2", "err_l2_d", "err_l2_delta", "its"));
-    for (int level = 0; level < spec.levels; ++level) {
-        results.push_back(hodge::solve_source(spec, level, PETSC_COMM_WORLD, "hodge_", file.get()));
-        const auto& r = results.back();
-        PetscCall(PetscPrintf(PETSC_COMM_WORLD,
-                              "%6d %12.4e %10" PetscInt_FMT " %4d %12.4e %12.4e %12.4e %12.4e %6" PetscInt_FMT "%s\n",
-                              r.level, (double)r.h, r.dofs, r.harmonic, (double)r.error_max, (double)r.error_l2,
-                              (double)r.error_l2_d, (double)r.error_l2_delta, r.iterations,
-                              r.reason > 0 ? "" : "  (not converged)"));
-    }
-    const auto rates = hodge::observed_rates(results);
-    const auto rates_l2 = hodge::observed_rates(results, &hodge::SourceResult::error_l2);
-    for (std::size_t j = 0; j < rates.size(); ++j)
-        PetscCall(PetscPrintf(PETSC_COMM_WORLD, "rate %zu->%zu: max %.3f  l2 %.3f\n", j, j + 1, (double)rates[j],
-                              (double)rates_l2[j]));
+    if (spec.problem == hodge::ProblemKind::Eigen)
+        run_eigen(spec, file.get());
+    else
+        run_source(spec, file.get());
 
     if (file) {
-        hodge::write_results(*file, spec, results);
         std::string xdmf(path);
         const auto dot = xdmf.find_last_of('.');
         const auto slash = xdmf.find_last_of('/');
@@ -81,7 +121,11 @@ int run()
 
 int main(int argc, char** argv)
 {
+#ifdef HODGE_HAVE_SLEPC
+    PetscCall(SlepcInitialize(&argc, &argv, nullptr, nullptr));
+#else
     PetscCall(PetscInitialize(&argc, &argv, nullptr, nullptr));
+#endif
     int status = 0;
     try {
         status = run();
@@ -89,6 +133,10 @@ int main(int argc, char** argv)
         PetscPrintf(PETSC_COMM_WORLD, "hodge-cli: %s\n", e.what());
         status = 1;
     }
+#ifdef HODGE_HAVE_SLEPC
+    PetscCall(SlepcFinalize());
+#else
     PetscCall(PetscFinalize());
+#endif
     return status;
 }

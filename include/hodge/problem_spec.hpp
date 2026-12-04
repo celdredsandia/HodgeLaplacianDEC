@@ -63,6 +63,7 @@ struct ProblemSpec {
     PrimalOperator primal_operator = PrimalOperator::DecLib; ///< How the primal operator is built.
     bool matrix_free = false;                                ///< Apply the primal operator matrix-free (no preconditioner).
     int levels = 3;                                          ///< Refinement levels for convergence studies.
+    int eigen_count = 10;                                    ///< Eigenpairs to compute and check (eigen problems).
 
     /// @brief Fill unset fields (cells, lengths, boundary) with defaults for the dimension.
     void complete_defaults();

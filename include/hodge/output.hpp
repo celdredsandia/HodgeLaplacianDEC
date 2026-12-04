@@ -27,6 +27,17 @@
  *   `exact_proxy_<j>` and `error_proxy_<j>`, so that write_xdmf() can show
  *   them.
  *
+ * Eigenproblems (eigen_study()) write, instead of the convergence group and
+ * the fields above:
+ * - `/hodge/spectrum` with the integer datasets `level`, `dofs`,
+ *   `harmonic`, `zero_modes`, `converged` and `iterations` (one entry per
+ *   level), the double dataset `h`, and the double datasets `exact`,
+ *   `computed`, `subspace_error` and `vector_error` of shape (levels,
+ *   modes); attributes `levels` and `modes`.
+ * - Meshes `level_<j>` with the computed eigenforms `mode_<j>_<i>`
+ *   (normalized in the W inner product) and, for \f$0 < k < n\f$, their
+ *   proxies `mode_<j>_<i>_proxy`.
+ *
  * Requires DecLib built with HDF5 (declib::CheckpointFile::available()).
  */
 #pragma once
@@ -37,6 +48,7 @@
 #include <declib/forms/form.hpp>
 #include <declib/io/checkpoint.hpp>
 
+#include "hodge/eigen_solver.hpp"
 #include "hodge/problem_spec.hpp"
 #include "hodge/source_solver.hpp"
 
@@ -73,6 +85,12 @@ void write_results(declib::CheckpointFile& file, const ProblemSpec& spec, const 
 
 /// @brief Read back the convergence data written by write_results().
 [[nodiscard]] std::vector<SourceResult> read_results(declib::CheckpointFile& file);
+
+/// @brief Write the spectra of @p results to `/hodge/spectrum`.
+void write_spectrum(declib::CheckpointFile& file, const std::vector<EigenResult>& results);
+
+/// @brief Read back the spectra written by write_spectrum().
+[[nodiscard]] std::vector<EigenResult> read_spectrum(declib::CheckpointFile& file);
 
 /// @brief The `summary` attribute written by write_problem().
 [[nodiscard]] std::string read_summary(declib::CheckpointFile& file);

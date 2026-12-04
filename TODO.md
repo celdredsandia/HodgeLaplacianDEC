@@ -5,10 +5,10 @@ A small C++ library, command-line driver and workflow toolkit that uses
 source problem and the Hodge eigenvalue problem for scalar-valued differential
 forms, with convergence testing, plotting and documentation.
 
-Status: steps 1 and 2 done (scaffold, problem spec, BC design, manufactured
+Status: steps 1 to 3 done (scaffold, problem spec, BC design, manufactured
 solutions; primal and mixed source solvers with inhomogeneous data, harmonic
-forms and the convergence matrix; theory sections 1 to 3 for the source
-problem; C++ API docs); step 3 next. Steps are listed in the order they will be
+forms and the convergence matrix; primal and mixed eigensolvers against exact
+box spectra; theory sections 1 to 3; C++ API docs); step 4 next. Steps are listed in the order they will be
 done; documentation (step 5) runs alongside steps 1 to 4.
 
 ---
@@ -284,37 +284,43 @@ Done in PR "Step 2: source solver" (branch `claude/step2-source-solver`).
 
 ## Step 3: Hodge eigenproblem
 
-- [ ] **Primal formulation:** generalized symmetric problem K x = λ M_k x
+- [x] **Primal formulation:** generalized symmetric problem K x = λ M_k x
       (`EPS_GHEP`), K = M_k Δ_k symmetric, M_k diagonal SPD.
   - Essential conditions: solve on the free dofs only (`MatCreateSubMatrix`
     with the complement of `boundary_indices`), rather than zeroed rows with a
     unit diagonal, which would inject spurious eigenvalues λ = 1.
-- [ ] **Mixed formulation:** symmetric indefinite A with singular B =
+- [x] **Mixed formulation:** symmetric indefinite A with singular B =
       diag(0, M_k); use shift-invert (`STSINVERT`) with a target near 0⁺
       (`EPS_TARGET_MAGNITUDE`) and either MUMPS (`KSPPREONLY` + `PCLU`) or a
       fieldsplit solve inside ST; compare against the primal spectrum.
-- [ ] **Solver setup:** number of eigenpairs, target, tolerance and
+      Done as shift-invert about −1 by hand on the u-dofs (SLEPc's Lanczos
+      in the singular B semi-inner product broke down on small 3D grids),
+      with a MUMPS LDLᵀ of A + B with a tiny pivot threshold (A + B is
+      quasi-definite).
+- [x] **Solver setup:** number of eigenpairs, target, tolerance and
       `-eps_*`/`-st_*` options configurable; deflate or count the zero modes.
-- [ ] **Reference spectra on boxes:** separable; for each component dx^A,
+- [x] **Reference spectra on boxes:** separable; for each component dx^A,
       per-axis 1D spectra with the BC flipped on axes in A:
       Dirichlet-type → (mπ/L)², m ≥ 1; Neumann-type → (mπ/L)², m ≥ 0;
       periodic → (2mπ/L)², m ∈ ℤ; mixed ends → ((m+½)π/L)², m ≥ 0.
       λ = sum over axes; multiplicities from components and ± modes. Generate
       the sorted exact list with multiplicities.
-- [ ] **Zero modes = Betti numbers:** per axis, Poincaré polynomial periodic
+- [x] **Zero modes = Betti numbers:** per axis, Poincaré polynomial periodic
       → (1 + t), natural–natural → 1, essential–essential → t, mixed ends → 0;
       the number of zero eigenvalues for degree k is the coefficient of t^k in
       the product over axes. (So a natural box gives 1 for k = 0, an essential
       box 1 for k = n, the torus C(n, k).)
-- [ ] **No spurious modes:** match the computed spectrum one-to-one against the
+- [x] **No spurious modes:** match the computed spectrum one-to-one against the
       exact one up to a cutoff (no extra, missing or wrongly multiple
       eigenvalues), for both formulations and mappings.
-- [ ] **Errors and rates:** relative eigenvalue error per mode; eigenvector
+- [x] **Errors and rates:** relative eigenvalue error per mode; eigenvector
       errors as described in section 0 (principal angles per eigenspace,
       reconstructed L2, max); verify the predicted order 2 for eigenvalues and
       look explicitly for order-4 superconvergence and for exact
-      eigenvectors.
-- [ ] **CTest:** same loop as step 2 with the lowest few eigenpairs; asserts
+      eigenvectors. Result: eigenvalues exactly order 2 (no superconvergence),
+      eigenvectors exact to round-off, except dual-hosted forms with
+      essential faces (angles up to 1.2e-6 in 1D, 1e-9 in 2D, 1e-8 in 3D).
+- [x] **CTest:** same loop as step 2 with the lowest few eigenpairs; asserts
       on Betti counts, spectrum matching and rates (thresholds from the first
       sweep).
 
@@ -447,9 +453,9 @@ All output goes through DecLib's `CheckpointFile` (HDF5) and
    - [x] Primal and mixed assemblies and why they coincide in DEC; when the
          mixed form is preferred (dense ⋆).
    - [x] Boundary data for all four traces; harmonic forms on boxes.
-   - [ ] SLEPc setup (GHEP, shift-invert, free-dof restriction, mixed
+   - [x] SLEPc setup (GHEP, shift-invert, free-dof restriction, mixed
          eigenproblem).
-   - [ ] Expected and observed convergence rates (source problem done in
+   - [x] Expected and observed convergence rates (source problem done in
          step 2, with the boundary-cell analysis), including the eigenvector
          superconvergence/exactness analysis (step 3).
    - [ ] What changes for unstructured grids.

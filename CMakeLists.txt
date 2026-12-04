@@ -45,6 +45,8 @@ if(HODGE_BUILD_LIBRARY)
     src/assembly.cpp
     src/output.cpp
     src/source_solver.cpp
+    src/spectrum.cpp
+    src/eigen_solver.cpp
   )
   add_library(Hodge::hodge ALIAS hodge)
   target_include_directories(hodge

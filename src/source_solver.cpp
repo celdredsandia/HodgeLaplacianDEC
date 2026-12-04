@@ -59,45 +59,6 @@ void attach_null_space(Mat A, MatNullSpace nsp)
     check(MatSetTransposeNullSpace(A, nsp));
 }
 
-// 1 on free dofs of the solved space, 0 on the constrained ones.
-Vec free_mask(const DiscreteProblem& P)
-{
-    declib::Form ones = P.V0->zeros();
-    ones.fill(1);
-    Vec m;
-    check(VecDuplicate(ones.global_vec(), &m));
-    check(VecCopy(ones.global_vec(), m));
-    for (const auto& c : P.V->essential_conditions()) {
-        IS is = P.V->boundary_indices(c.region);
-        check(VecISSet(m, is, 0));
-        check(ISDestroy(&is));
-    }
-    return m;
-}
-
-// Monolithic indices of the field dofs @p field_idx, given the field's rows @p rows and layout @p layout.
-IS to_monolithic(IS rows, Vec layout, IS field_idx)
-{
-    PetscInt rstart, rend, n;
-    const PetscInt *map, *idx;
-    check(VecGetOwnershipRange(layout, &rstart, &rend));
-    check(ISGetLocalSize(field_idx, &n));
-    check(ISGetIndices(rows, &map));
-    check(ISGetIndices(field_idx, &idx));
-    std::vector<PetscInt> out(static_cast<std::size_t>(n));
-    for (PetscInt i = 0; i < n; ++i) {
-        if (idx[i] < rstart || idx[i] >= rend) throw std::runtime_error("boundary index not owned by this rank");
-        out[static_cast<std::size_t>(i)] = map[idx[i] - rstart];
-    }
-    check(ISRestoreIndices(field_idx, &idx));
-    check(ISRestoreIndices(rows, &map));
-    MPI_Comm comm;
-    check(PetscObjectGetComm(reinterpret_cast<PetscObject>(rows), &comm));
-    IS is;
-    check(ISCreateGeneral(comm, n, out.data(), PETSC_COPY_VALUES, &is));
-    return is;
-}
-
 // W_k (f - a_dsigma - delta a_du - a_delta): the right-hand side of the u rows
 // (sigma_bc enters through the elimination of the essential sigma dofs).
 declib::Form u_rhs(const DiscreteProblem& P, bool with_sigma_part)
@@ -269,29 +230,7 @@ declib::Form solve_mixed(const DiscreteProblem& P, MPI_Comm comm, const std::str
         if (P.sigma_bc) check(VecISCopy(xm, S->is_sigma, SCATTER_FORWARD, P.sigma_bc->global_vec()));
         check(VecDestroy(&t));
         check(VecDestroy(&m));
-        const declib::Form layout_u = P.V0->zeros();
-        const declib::Form layout_s = P.V_low->zeros();
-        std::vector<PetscInt> all;
-        auto append = [&](IS is) {
-            PetscInt n;
-            const PetscInt* idx;
-            check(ISGetLocalSize(is, &n));
-            check(ISGetIndices(is, &idx));
-            all.insert(all.end(), idx, idx + n);
-            check(ISRestoreIndices(is, &idx));
-        };
-        for (const auto& c : P.V->essential_conditions()) {
-            IS fu = P.V->boundary_indices(c.region);
-            IS mu = to_monolithic(S->is_u, layout_u.global_vec(), fu);
-            append(mu);
-            IS fs = P.V_low->boundary_indices(c.region);
-            IS ms = to_monolithic(S->is_sigma, layout_s.global_vec(), fs);
-            append(ms);
-            for (IS* is : {&fu, &mu, &fs, &ms}) check(ISDestroy(is));
-        }
-        IS rows;
-        check(ISCreateGeneral(comm, static_cast<PetscInt>(all.size()), all.data(), PETSC_COPY_VALUES, &rows));
-        check(ISSortRemoveDups(rows));
+        IS rows = mixed_essential_rows(P, *S);
         check(MatZeroRowsColumnsIS(S->A, rows, 1, xm, bm));
         check(ISDestroy(&rows));
     }

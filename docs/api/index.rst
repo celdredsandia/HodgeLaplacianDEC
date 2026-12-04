@@ -71,3 +71,15 @@ Source solver
 .. doxygenfile:: source_solver.hpp
    :project: HodgeLaplacianDEC
 
+
+Exact spectra
+-------------
+
+.. doxygenfile:: spectrum.hpp
+   :project: HodgeLaplacianDEC
+
+Eigensolver
+-----------
+
+.. doxygenfile:: eigen_solver.hpp
+   :project: HodgeLaplacianDEC

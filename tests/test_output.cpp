@@ -126,3 +126,66 @@ TEST(Output, ResultsFileRoundTrips)
         }
     }
 }
+
+// Eigenproblems: the spectra round-trip, and every computed eigenform is
+// saved W-normalized, with proxies for 0 < k < n.
+TEST(Output, SpectrumFileRoundTrips)
+{
+    if (!declib::CheckpointFile::available()) GTEST_SKIP() << "DecLib built without HDF5";
+#ifndef HODGE_HAVE_SLEPC
+    GTEST_SKIP() << "built without SLEPc";
+#endif
+    const AxisBC EN{BCKind::Essential, BCKind::Natural};
+    ProblemSpec spec =
+        test::make_spec(2, 1, Orientation::Straight, GridMapping::straight_on_primal(), {EN, AxisBC::periodic()}, 8);
+    spec.problem = ProblemKind::Eigen;
+    spec.formulation = Formulation::Mixed;
+    spec.eigen_count = 4;
+    spec.levels = 2;
+    spec.validate();
+    const std::string path = file_name("spectrum");
+    std::vector<EigenResult> results;
+    {
+        auto out = declib::CheckpointFile::open(PETSC_COMM_WORLD, path, declib::FileMode::Write);
+        results = eigen_study(spec, PETSC_COMM_WORLD, "hodge_eigen_", out.get());
+        out->close();
+    }
+    auto in = declib::CheckpointFile::open(PETSC_COMM_WORLD, path, declib::FileMode::Read);
+    EXPECT_EQ(read_summary(*in), spec.summary());
+    const auto back = read_spectrum(*in);
+    ASSERT_EQ(back.size(), results.size());
+    for (std::size_t j = 0; j < results.size(); ++j) {
+        const auto &a = back[j], &b = results[j];
+        EXPECT_EQ(a.level, b.level);
+        EXPECT_EQ(a.dofs, b.dofs);
+        EXPECT_EQ(a.harmonic, b.harmonic);
+        EXPECT_EQ(a.zero_modes, b.zero_modes);
+        EXPECT_EQ(a.converged, b.converged);
+        EXPECT_EQ(a.iterations, b.iterations);
+        EXPECT_EQ(a.h, b.h);
+        EXPECT_EQ(a.exact, b.exact);
+        EXPECT_EQ(a.computed, b.computed);
+        EXPECT_EQ(a.subspace_error, b.subspace_error);
+        EXPECT_EQ(a.vector_error, b.vector_error);
+    }
+    const auto names = in->forms();
+    for (std::size_t j = 0; j < results.size(); ++j) {
+        const auto M = in->load_manifold("level_" + std::to_string(j));
+        for (std::size_t i = 0; i < results[j].computed.size(); ++i) {
+            const std::string mode = "mode_" + std::to_string(j) + "_" + std::to_string(i);
+            EXPECT_EQ(std::count(names.begin(), names.end(), mode), 1) << mode;
+            EXPECT_EQ(std::count(names.begin(), names.end(), mode + "_proxy"), 1) << mode;
+            const declib::Form u = in->load(M->space(1, Orientation::Straight), mode);
+            EXPECT_GT(u.norm_max(), 0) << mode;
+        }
+    }
+    in->write_xdmf(path + ".xmf");
+    in->close();
+    PetscBarrier(nullptr);
+    PetscMPIInt rank;
+    MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+    if (rank == 0) {
+        std::remove(path.c_str());
+        std::remove((path + ".xmf").c_str());
+    }
+}

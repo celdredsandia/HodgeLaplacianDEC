@@ -60,4 +60,14 @@ struct MixedSystem {
  */
 [[nodiscard]] std::unique_ptr<MixedSystem> assemble_mixed(const DiscreteProblem& P);
 
+/// @brief 1 on the free dofs of the solved space of @p P, 0 on those its essential conditions constrain. Caller owns it.
+[[nodiscard]] Vec free_mask(const DiscreteProblem& P);
+
+/**
+ * @brief Rows of @p S constrained by the essential conditions of @p P: the
+ *        \f$u\f$-dofs and the \f$\sigma\f$-dofs on the essential regions, in
+ *        the monolithic numbering, sorted. Caller owns it.
+ */
+[[nodiscard]] IS mixed_essential_rows(const DiscreteProblem& P, const MixedSystem& S);
+
 } // namespace hodge

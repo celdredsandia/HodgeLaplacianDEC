@@ -273,3 +273,100 @@ projection on the half dual cells differs. A non-diagonal star, or a
 boundary-corrected one, would remove both effects. The convergence tests
 assert order 2 (rate above 1.7) everywhere else, and in these two
 categories rates above 1.4 in :math:`L^2` and above 0.9 in the max norm.
+
+The eigenproblem
+----------------
+
+The eigenproblem :math:`\Delta u = \lambda u` with homogeneous conditions is
+solved with SLEPc (``hodge::solve_eigen``) in either formulation. Both are
+generalized symmetric problems:
+
+primal
+   :math:`K x = \lambda W_k x`, with :math:`K = W_k \Delta_E` and
+   :math:`W_k` diagonal and positive, restricted to the free dofs.
+   Restricting the matrices, rather than zeroing constrained rows and putting
+   a unit on the diagonal, adds no spurious eigenvalues.
+mixed
+   :math:`A z = \lambda B z`, with :math:`A` the mixed matrix and
+   :math:`B = \mathrm{diag}(0, W_k)`, restricted to the free :math:`\sigma`-
+   and :math:`u`-dofs. :math:`B` is singular, which adds infinite
+   eigenvalues. Shift-and-invert about :math:`-1` turns the pencil into
+   :math:`T = (A + B)^{-1} B`, whose eigenvalues are
+   :math:`1/(\lambda + 1)` and :math:`0` for the infinite ones. Only the
+   :math:`u`-block of :math:`T` matters: :math:`Bz` depends on :math:`u`
+   alone, so the nonzero eigenvalues of :math:`T` are those of
+   :math:`T_u u = [(A + B)^{-1} (0, W_k u)]_u`, which is self-adjoint in the
+   :math:`W_k` inner product. The solver hands SLEPc the symmetric operator
+   :math:`W_k^{1/2} T_u W_k^{-1/2}` as a standard Hermitian problem, wanting
+   its largest eigenvalues, with :math:`A + B` factored once. The infinite
+   eigenvalues never appear. (Lanczos on the pencil itself, in the
+   :math:`B` semi-inner product, broke down on small 3D grids, where the many
+   repeated eigenvalues exhaust the Krylov space and a vector without a
+   :math:`u` part has zero :math:`B`-norm.)
+
+Both are therefore shift-and-invert about :math:`-1` (through SLEPc's
+``STSINVERT`` for primal) with Krylov-Schur. The spectrum is non-negative,
+so :math:`A + B` is nonsingular even with harmonic forms, and the eigenvalues
+come out in increasing order, zero modes first. The shifted matrix is
+symmetric *quasi-definite*: a negative definite block :math:`-W_{k-1}`
+(mixed only) and a positive definite one, :math:`W_k` plus :math:`K` or
+:math:`D_k^T W_{k+1} D_k`. Such a matrix has an :math:`LDL^T`
+factorization for every symmetric ordering, so it needs no pivoting, and
+MUMPS factors it with a pivoting threshold of :math:`10^{-6}` instead of its
+default :math:`10^{-2}`. With the default, MUMPS delays the pivots of the
+:math:`-W_{k-1}` block, whose entries are :math:`O(h^2)` smaller than their
+neighbours, and runs out of workspace on fine 2D grids.
+
+Box spectra have many exactly repeated eigenvalues, and Krylov-Schur can
+miss copies of one: its Krylov space picks up the copies beyond the first
+only through rounding errors. The solver asks for :math:`2m + 4` pairs,
+where :math:`m` is the number wanted (rounded up to whole eigenspaces), and
+keeps the lowest :math:`m`. That finds every copy most of the time, but not
+always (one of twelve copies was missed on a :math:`12^3` torus). So it then
+solves again from a fresh start with every eigenvector found below a cutoff
+:math:`c`, in the gap above the wanted eigenvalues, deflated. A missed copy
+is then the lowest remaining eigenvalue, which Krylov-Schur finds; if one
+below :math:`c` turns up, the first solve is repeated with twice as many
+pairs. (A Sylvester inertia count of :math:`A - cB` would be the textbook
+check, but MUMPS's :math:`LDL^T` of that indefinite matrix ran out of
+workspace in parallel however much it was given.)
+
+Exact spectra
+   On a box the eigenforms separate: each component
+   :math:`f\,dx^A` is a product of 1D eigenfunctions, one per axis, of the
+   1D Laplacian with that axis's conditions, flipped on the axes in
+   :math:`A` (an essential face makes the factor vanish when the axis is
+   not in :math:`A` and flat when it is). ``hodge::exact_modes`` lists them
+   with multiplicities, completing the last eigenspace.
+Errors
+   For each exact eigenspace :math:`E` and the computed one :math:`H` of the
+   same dimension (both orthonormal in the :math:`W_k` inner product, with
+   :math:`E` the de Rham projections of the exact eigenforms), the angle
+   :math:`\lVert\sin\Theta\rVert_F = (\sum_a \lVert e_a - P_H e_a\rVert^2)^{1/2}`
+   and the largest relative max-norm error of :math:`P_H e_a`.
+
+Observed convergence
+   The test matrix covers :math:`n = 1, 2, 3`, every :math:`k`, both
+   orientations, both mappings, both formulations, and the boundary sets
+   all periodic, all essential, all natural and one per-face mix, between
+   :math:`16^n` and :math:`32^n` cells (:math:`6^3` and :math:`12^3` in 3D).
+   The number of zero eigenvalues equals the Betti number in every case,
+   there are no spurious or missing modes, and the primal and mixed
+   formulations give the same eigenvalues.
+
+   The eigenvalues converge at exactly order 2, with no superconvergence:
+   on a box the discrete eigenvalues are
+   :math:`\lambda_h = \sum_i (4/h_i^2) \sin^2(\mu_i h_i/2)` for the 1D
+   frequencies :math:`\mu_i`, so
+   :math:`\lambda_h = \lambda - \sum_i \mu_i^4 h_i^2/12 + O(h^4)`. The
+   eigenvectors, on the other hand, are exact: the de Rham projection of
+   every exact eigenform lies in the discrete eigenspace to round-off
+   (angles of order :math:`10^{-12}`). That is because the discrete
+   operator is a product of 1D second differences, which have the sampled
+   sines and cosines as exact eigenvectors. The exception is dual-hosted
+   forms with essential faces, where the half cells at the boundary perturb
+   the eigenvectors slightly: angles up to :math:`1.2 \cdot 10^{-6}` in 1D
+   (the :math:`n`-form on 16 cells, converging at order about 6.5),
+   :math:`8 \cdot 10^{-10}` in 2D and :math:`10^{-8}` in 3D (on
+   :math:`6^3` cells). The tests assert eigenvalue rates above 1.8 (observed
+   1.91 to 2.00) and angles and eigenvector errors below :math:`10^{-5}`.
