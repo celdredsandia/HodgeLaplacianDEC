@@ -454,3 +454,5 @@ new spec fields.
 4. **Coefficient sources:** add reading a coefficient from a
    `CheckpointFile` (M2, M3).
 5. **Anisotropy:** add diagonal tensors now (0.3, M1, M3).
+6. **Scalar-only weights:** `gauge` and `density` stay scalars (no
+   `acoustics` physics with a density tensor for now).
