@@ -99,13 +99,19 @@ DiscreteProblem::~DiscreteProblem()
 std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec, int level, MPI_Comm comm,
                                                         const std::optional<ManufacturedForm>& exact_u)
 {
+    return build(spec, level, comm, *make_mesh_factory(spec), exact_u);
+}
+
+std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec, int level, MPI_Comm comm,
+                                                        const MeshFactory& mesh,
+                                                        const std::optional<ManufacturedForm>& exact_u)
+{
     auto P = std::make_unique<DiscreteProblem>();
     P->spec = spec;
     P->level = level;
-    const auto mesh = make_mesh_factory(spec);
-    P->manifold = mesh->build(spec, level, comm);
-    P->h = mesh->mesh_size(spec, level);
-    P->plan = plan_boundary_conditions(spec, *mesh);
+    P->manifold = mesh.build(spec, level, comm);
+    P->h = mesh.mesh_size(spec, level);
+    P->plan = plan_boundary_conditions(spec, mesh);
     const BCPlan& plan = P->plan;
     const auto& M = *P->manifold;
     const int n = spec.dimension;

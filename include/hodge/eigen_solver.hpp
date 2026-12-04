@@ -45,6 +45,7 @@
 #include <declib/forms/form.hpp>
 #include <declib/io/checkpoint.hpp>
 
+#include "hodge/mesh_factory.hpp"
 #include "hodge/problem_spec.hpp"
 
 namespace hodge {
@@ -81,11 +82,12 @@ struct EigenResult {
  *        computed eigenforms (`mode_<j>_<i>`, W-normalized, with cell-centre
  *        proxies for \f$0 < k < n\f$) are saved to it.
  * @param vectors If given, receives the computed eigenforms on the solved space.
+ * @param mesh Mesh factory to build the problem with; make_mesh_factory() when null.
  * @throws UnsupportedError if HodgeLaplacianDEC was built without SLEPc.
  */
 [[nodiscard]] EigenResult solve_eigen(const ProblemSpec& spec, int level, MPI_Comm comm,
                                       const char* prefix = "hodge_eigen_", declib::CheckpointFile* output = nullptr,
-                                      std::vector<declib::Form>* vectors = nullptr);
+                                      std::vector<declib::Form>* vectors = nullptr, const MeshFactory* mesh = nullptr);
 
 /**
  * @brief solve_eigen() at levels \f$0, \dots, \f$ `spec.levels - 1`.

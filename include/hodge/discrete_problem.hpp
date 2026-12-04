@@ -121,6 +121,23 @@ struct DiscreteProblem {
     static std::unique_ptr<DiscreteProblem> build(const ProblemSpec& spec, int level, MPI_Comm comm,
                                                   const std::optional<ManufacturedForm>& exact_u = std::nullopt);
 
+    /**
+     * @brief Build the problem of @p spec at @p level on the meshes of @p mesh.
+     *
+     * The same as the other overload, which uses make_mesh_factory(). The
+     * problem touches the mesh only through the MeshFactory interface, so any
+     * backend's factory can be passed (tests pass a mock).
+     *
+     * @param spec The problem.
+     * @param level Refinement level.
+     * @param comm Communicator of the mesh.
+     * @param mesh Builds the manifold and names the boundary parts.
+     * @param exact_u The exact solution \f$u\f$; ManufacturedForm::exact_solution() when not given.
+     */
+    static std::unique_ptr<DiscreteProblem> build(const ProblemSpec& spec, int level, MPI_Comm comm,
+                                                  const MeshFactory& mesh,
+                                                  const std::optional<ManufacturedForm>& exact_u = std::nullopt);
+
     DiscreteProblem() = default;
     DiscreteProblem(const DiscreteProblem&) = delete;
     DiscreteProblem& operator=(const DiscreteProblem&) = delete;
