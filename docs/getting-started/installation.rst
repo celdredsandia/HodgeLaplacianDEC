@@ -34,6 +34,21 @@ Building
 ``HODGE_WITH_SLEPC`` (``AUTO``, ``ON``, ``OFF``) controls SLEPc; ``AUTO`` uses
 it when ``pkg-config`` finds it.
 
+hodge-flow (Python)
+-------------------
+
+The workflow tool needs Python 3.10 or later; from the repository root:
+
+.. code-block:: bash
+
+   pip install -e ".[plot]"       # numpy, h5py, pyyaml, jsonschema, matplotlib
+   pip install pyvista            # 3D field plots (headless: also OSMesa or EGL)
+   export PYTHONPATH=/path/to/DecLib/python:$PYTHONPATH   # declib.post, for field plots
+
+CTest runs its tests (``hodge_flow``) when pytest and these packages are
+installed, with declib.post taken from the DecLib sources it builds against
+(or ``-DHODGE_DECLIB_PYTHON_DIR``).
+
 Documentation
 -------------
 
@@ -41,3 +56,8 @@ Documentation
 
    pip install -r docs/requirements.txt   # Doxygen must be on PATH too
    sphinx-build -W -b html docs build-docs/html
+
+The build fails on any Sphinx warning and on any undocumented public C++
+declaration (a second Doxygen pass without ``EXTRACT_ALL``). The published
+copy at https://celdredsandia.github.io/HodgeLaplacianDEC/ is rebuilt from
+``main`` by the ``Pages`` workflow.

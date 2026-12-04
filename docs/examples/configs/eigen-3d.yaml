@@ -1,0 +1,14 @@
+# Straight 2-forms (fluxes) in a cube, periodic in z: one harmonic form.
+name: eigen-3d
+problem: eigen
+dimension: 3
+degree: 2
+formulation: mixed
+mesh:
+  cells: [8, 8, 8]
+boundary:
+  x: essential
+  y: natural
+  z: periodic
+eigen: {count: 6}
+refinement: {levels: 2}

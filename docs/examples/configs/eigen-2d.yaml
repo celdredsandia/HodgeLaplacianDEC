@@ -1,0 +1,13 @@
+# Eigenforms of the Hodge Laplacian on straight 1-forms in a square, essential
+# in x and natural in y: one harmonic form (the Betti number b1 = 1).
+name: eigen-2d
+problem: eigen
+dimension: 2
+degree: 1
+mesh:
+  cells: [16, 16]
+boundary:
+  x: essential
+  y: natural
+eigen: {count: 12}
+refinement: {levels: 4}

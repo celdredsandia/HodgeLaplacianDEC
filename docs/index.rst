@@ -7,19 +7,20 @@ for straight and twisted :math:`k`-forms in one, two and three dimensions,
 with periodic, essential and natural boundary conditions, using the discrete
 exterior calculus library `DecLib <https://github.com/celdredsandia/DecLib>`_.
 
-The project is being built in steps (see ``TODO.md`` in the repository). Steps
-1 to 3 provide the problem specification, the mesh layer, the
-boundary-condition translator, manufactured solutions, the primal and mixed
-source solvers with inhomogeneous boundary data and harmonic forms, the
-primal and mixed eigensolvers, the convergence tests, the theory document and
-the C++ API reference. Step 4 adds ``hodge-flow``, for run configurations,
-sweeps, batch runs and collected results.
+Start with :doc:`getting-started/installation` and the
+:doc:`getting-started/quickstart`. The user guide covers ``hodge-cli``, the
+``hodge-flow`` workflow (run configurations, sweeps, batch runs, summaries,
+field plots through DecLib's ``declib.post``) and the results files, with
+:doc:`examples/index` produced by real runs. The theory document derives
+the problems, their vector-calculus forms and the discretization, and the
+reference covers the C++ and Python APIs.
 
 .. toctree::
    :maxdepth: 2
    :caption: Getting started
 
    getting-started/installation
+   getting-started/quickstart
 
 .. toctree::
    :maxdepth: 2
@@ -28,6 +29,7 @@ sweeps, batch runs and collected results.
    user-guide/cli
    user-guide/workflow
    user-guide/results
+   examples/index
 
 .. toctree::
    :maxdepth: 2
@@ -40,3 +42,4 @@ sweeps, batch runs and collected results.
    :caption: Reference
 
    api/index
+   api/python
