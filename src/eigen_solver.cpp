@@ -247,12 +247,12 @@ struct MixedInverse {
 } // namespace
 
 EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, const char* prefix,
-                        declib::CheckpointFile* output, std::vector<declib::Form>* vectors)
+                        declib::CheckpointFile* output, std::vector<declib::Form>* vectors, const MeshFactory* mesh)
 {
     ProblemSpec spec = spec_in;
     spec.boundary_data = BoundaryData::Homogeneous;
     spec.problem = ProblemKind::Source; // the discrete problem is built as for a source problem
-    const auto P = DiscreteProblem::build(spec, level, comm);
+    const auto P = mesh ? DiscreteProblem::build(spec, level, comm, *mesh) : DiscreteProblem::build(spec, level, comm);
     const int k = P->exact.degree();
     const auto modes = exact_modes(spec.mesh.lengths, P->solve_boundary, k, spec.eigen_count);
     const auto nwant = static_cast<PetscInt>(modes.size());
@@ -496,7 +496,7 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
 #else
 
 EigenResult solve_eigen(const ProblemSpec&, int, MPI_Comm, const char*, declib::CheckpointFile*,
-                        std::vector<declib::Form>*)
+                        std::vector<declib::Form>*, const MeshFactory*)
 {
     throw UnsupportedError("eigenproblems need HodgeLaplacianDEC built with SLEPc");
 }
