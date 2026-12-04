@@ -1,0 +1,421 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/celdredsandia/HodgeLaplacianDEC/schema/hodge-run.schema.json",
+  "title": "HodgeLaplacianDEC run",
+  "description": "One simulation: a Hodge Laplacian source or eigen problem on a box, solved on every refinement level by hodge-cli. hodge-flow turns it into PETSc options.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "dimension",
+    "degree"
+  ],
+  "properties": {
+    "name": {
+      "description": "Optional label for the run; the results folder is named after it.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+$"
+    },
+    "problem": {
+      "description": "Source problem (manufactured solution) or eigenproblem (exact box spectrum).",
+      "enum": [
+        "source",
+        "eigen"
+      ],
+      "default": "source"
+    },
+    "dimension": {
+      "description": "Space dimension n.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    },
+    "degree": {
+      "description": "Form degree k, from 0 to the dimension.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "orientation": {
+      "description": "Straight (primal-grid cochains under the default mapping) or twisted (dual-grid cochains) forms.",
+      "enum": [
+        "straight",
+        "twisted"
+      ],
+      "default": "straight"
+    },
+    "grid_mapping": {
+      "description": "Which complex hosts straight forms.",
+      "enum": [
+        "straight_on_primal",
+        "twisted_on_primal"
+      ],
+      "default": "straight_on_primal"
+    },
+    "formulation": {
+      "description": "Primal (u only) or mixed (sigma = delta u and u) assembly; both give the same discrete solution.",
+      "enum": [
+        "primal",
+        "mixed"
+      ],
+      "default": "primal"
+    },
+    "operator": {
+      "description": "How the primal operator is built: DecLib's hodge_laplacian, or composed here from d and the Hodge stars (a check).",
+      "enum": [
+        "declib",
+        "composed"
+      ],
+      "default": "declib"
+    },
+    "matrix_free": {
+      "description": "Apply the primal declib operator without assembling it (source problems, primal formulation only).",
+      "type": "boolean",
+      "default": false
+    },
+    "mesh": {
+      "description": "The box at refinement level 0.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "description": "Mesh backend: stag (structured, PETSc DMStag). plex (unstructured) is planned.",
+          "enum": [
+            "stag"
+          ],
+          "default": "stag"
+        },
+        "cells": {
+          "description": "Cells per axis at level 0: one value for every axis, or one per axis. Default 16 (8 in 3D).",
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "minItems": 1,
+              "maxItems": 3
+            }
+          ]
+        },
+        "lengths": {
+          "description": "Domain extent per axis: one value for every axis, or one per axis.",
+          "oneOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "minItems": 1,
+              "maxItems": 3
+            }
+          ],
+          "default": 1.0
+        },
+        "stencil_width": {
+          "description": "Halo width in cells.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      }
+    },
+    "boundary": {
+      "description": "Boundary conditions per axis: periodic, or essential/natural on both faces, or {low, high} for one kind per face. Axes left out are periodic.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/axis_bc"
+        },
+        "y": {
+          "$ref": "#/$defs/axis_bc"
+        },
+        "z": {
+          "$ref": "#/$defs/axis_bc"
+        }
+      }
+    },
+    "manufactured": {
+      "description": "Manufactured-solution family (source problems).",
+      "enum": [
+        "trig"
+      ],
+      "default": "trig"
+    },
+    "boundary_data": {
+      "description": "Zero or nonzero data in all four boundary traces of the manufactured solution (source problems). Eigenproblems always use homogeneous conditions.",
+      "enum": [
+        "homogeneous",
+        "inhomogeneous"
+      ],
+      "default": "homogeneous"
+    },
+    "eigen": {
+      "description": "Eigenproblem settings.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "description": "Eigenpairs wanted; more are computed when the last eigenspace is larger.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 10
+        }
+      }
+    },
+    "refinement": {
+      "description": "Convergence study: number of levels and the cell factor between them.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "levels": {
+          "description": "Refinement levels.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 3
+        },
+        "factor": {
+          "description": "Cell-count factor between levels.",
+          "type": "integer",
+          "minimum": 2,
+          "default": 2
+        }
+      }
+    },
+    "solver_options": {
+      "description": "Extra PETSc/SLEPc options, without the leading dash, for example {hodge_ksp_rtol: 1e-10} or {hodge_eigen_eps_tol: 1e-12}. true gives a flag without a value.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "output": {
+      "description": "Write the HDF5 results file (results.h5, with results.xmf) into the run folder.",
+      "type": "boolean",
+      "default": true
+    },
+    "ranks": {
+      "description": "MPI ranks for this run (hodge-flow run --mpi overrides it).",
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    }
+  },
+  "$defs": {
+    "face_bc": {
+      "enum": [
+        "essential",
+        "natural"
+      ]
+    },
+    "axis_bc": {
+      "oneOf": [
+        {
+          "enum": [
+            "periodic",
+            "essential",
+            "natural"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "low",
+            "high"
+          ],
+          "properties": {
+            "low": {
+              "$ref": "#/$defs/face_bc"
+            },
+            "high": {
+              "$ref": "#/$defs/face_bc"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "dimension": {
+            "const": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "degree": {
+            "maximum": 1
+          },
+          "mesh": {
+            "properties": {
+              "cells": {
+                "maxItems": 1,
+                "minItems": 1
+              },
+              "lengths": {
+                "maxItems": 1,
+                "minItems": 1
+              }
+            }
+          },
+          "boundary": {
+            "propertyNames": {
+              "enum": [
+                "x"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "dimension": {
+            "const": 2
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "degree": {
+            "maximum": 2
+          },
+          "mesh": {
+            "properties": {
+              "cells": {
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "lengths": {
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          },
+          "boundary": {
+            "propertyNames": {
+              "enum": [
+                "x",
+                "y"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "dimension": {
+            "const": 3
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "mesh": {
+            "properties": {
+              "cells": {
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "lengths": {
+                "minItems": 3,
+                "maxItems": 3
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "problem": {
+            "const": "eigen"
+          }
+        },
+        "required": [
+          "problem"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "manufactured"
+              ]
+            },
+            {
+              "required": [
+                "boundary_data"
+              ]
+            },
+            {
+              "required": [
+                "matrix_free"
+              ],
+              "properties": {
+                "matrix_free": {
+                  "const": true
+                }
+              }
+            }
+          ]
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "eigen"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "matrix_free"
+        ],
+        "properties": {
+          "matrix_free": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "formulation": {
+            "const": "primal"
+          },
+          "operator": {
+            "const": "declib"
+          }
+        }
+      }
+    }
+  ]
+}

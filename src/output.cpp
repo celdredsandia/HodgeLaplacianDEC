@@ -13,6 +13,13 @@
 #include "hodge/discrete_problem.hpp"
 #include "hodge/form_basis.hpp"
 
+#ifndef HODGE_VERSION
+#define HODGE_VERSION "unknown"
+#endif
+#ifndef HODGE_REVISION
+#define HODGE_REVISION "unknown"
+#endif
+
 namespace hodge {
 
 namespace {
@@ -141,6 +148,8 @@ void write_problem(declib::CheckpointFile& file, const ProblemSpec& spec, bool s
     PetscViewer v = file.viewer();
     check(PetscViewerHDF5WriteGroup(v, group));
     attr(v, "hodge_format_version", static_cast<PetscInt>(results_format_version));
+    attr(v, "hodge_version", std::string(HODGE_VERSION));
+    attr(v, "hodge_revision", std::string(HODGE_REVISION));
     attr(v, "summary", spec.summary());
     attr(v, "problem", to_string(spec.problem));
     attr(v, "dimension", static_cast<PetscInt>(spec.dimension));

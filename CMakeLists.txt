@@ -59,6 +59,19 @@ if(HODGE_BUILD_LIBRARY)
   else()
     message(STATUS "HodgeLaplacianDEC: building without SLEPc (eigensolvers disabled)")
   endif()
+  # The source revision, recorded in results files (taken at configure time).
+  set(HODGE_REVISION "unknown")
+  find_package(Git QUIET)
+  if(GIT_FOUND AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/.git)
+    execute_process(COMMAND ${GIT_EXECUTABLE} describe --always --dirty --abbrev=12
+                    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                    OUTPUT_VARIABLE HODGE_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(NOT HODGE_REVISION)
+      set(HODGE_REVISION "unknown")
+    endif()
+  endif()
+  set_property(SOURCE src/output.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+               HODGE_VERSION="${PROJECT_VERSION}" HODGE_REVISION="${HODGE_REVISION}")
   # Keep the deprecated MPI C++ bindings out (they only produce warnings).
   target_compile_definitions(hodge PUBLIC OMPI_SKIP_MPICXX=1 MPICH_SKIP_MPICXX=1)
   target_compile_options(hodge PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wno-unused-parameter>)

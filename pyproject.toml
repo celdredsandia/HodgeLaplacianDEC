@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hodge-flow"
+version = "0.1.0"
+description = "Run configurations, sweeps, batch runs and collected results for HodgeLaplacianDEC"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy", "h5py", "pyyaml", "jsonschema>=4.18"]
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.7"]
+test = ["pytest", "matplotlib>=3.7"]
+
+[project.scripts]
+hodge-flow = "hodge_flow.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["python"]
+include = ["hodge_flow*"]
+
+[tool.setuptools.package-data]
+hodge_flow = ["hodge-run.schema.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]

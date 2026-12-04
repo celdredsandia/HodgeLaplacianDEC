@@ -17,7 +17,9 @@ On top of DecLib's own layout (``/meshes`` and ``/forms``, described in
 DecLib's checkpointing guide), a results file has:
 
 ``/hodge`` (attributes)
-   ``hodge_format_version`` (1), ``summary`` (the one-line description the
+   ``hodge_format_version`` (1), ``hodge_version`` and ``hodge_revision``
+   (the git revision the library was configured from), ``summary`` (the
+   one-line description the
    CLI prints), ``problem``, ``dimension``, ``degree``, ``orientation``,
    ``mapping``, ``formulation``, ``operator``, ``matrix_free``, ``boundary``
    (per axis, for example ``x:essential/natural;y:periodic``),

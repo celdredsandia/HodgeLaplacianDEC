@@ -8,7 +8,9 @@
  * groups, written through the file's PETSc HDF5 viewer.
  *
  * **Layout** (version 1, on top of DecLib's layout):
- * - `/hodge` carries the attributes `hodge_format_version` (1), `summary`
+ * - `/hodge` carries the attributes `hodge_format_version` (1),
+ *   `hodge_version` and `hodge_revision` (the git revision the library was
+ *   configured from, or `unknown`), `summary`
  *   (ProblemSpec::summary()), `problem`, `dimension`, `degree`,
  *   `orientation`, `mapping`, `formulation`, `operator`, `matrix_free`,
  *   `boundary` (per axis, for example `x:essential/natural;y:periodic`),
