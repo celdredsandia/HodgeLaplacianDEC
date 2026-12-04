@@ -510,3 +510,5 @@ mesh factory to keep that boundary honest.
       forms, and a boundary-corrected Hodge star on the half dual cells (would
       remove the two boundary-cell rate reductions).
 - [ ] License.
+- [ ] Material (coefficient-weighted) Hodge stars in DecLib and coefficient
+      Hodge Laplacian / eigenproblems here: plan in `TODO-material-hodge.md`.
