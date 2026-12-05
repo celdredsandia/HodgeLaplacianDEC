@@ -516,5 +516,6 @@ convergence, workflow) works through `DiscreteManifold`, `FormSpace` and
       forms, and a boundary-corrected Hodge star on the half dual cells (would
       remove the two boundary-cell rate reductions).
 - [ ] License.
-- [ ] Material (coefficient-weighted) Hodge stars in DecLib and coefficient
-      Hodge Laplacian / eigenproblems here: plan in `TODO-material-hodge.md`.
+- [x] Material (coefficient-weighted) Hodge stars in DecLib and coefficient
+      Hodge Laplacian / eigenproblems here (DecLib PR #32, PR #10); open
+      follow-ups are marked in `TODO-material-hodge.md`.

@@ -121,6 +121,9 @@ class Run:
         out.update(problem=a["problem"], dimension=int(a["dimension"]), degree=int(a["degree"]),
                    orientation=a["orientation"], mapping=a["mapping"], formulation=a["formulation"],
                    boundary=a["boundary"], levels=self.results.levels, h_min=float(t["h"][-1]))
+        if a.get("physics", "none") != "none":
+            out["physics"] = a["physics"]
+            out["coefficients"] = a.get("coefficients")
         if a["problem"] == "source":
             out["boundary_data"] = a.get("boundary_data")
             for e in SOURCE_ERRORS + FIELD_ERRORS:
@@ -132,16 +135,23 @@ class Run:
             out["converged"] = bool(np.all(t["reason"] > 0))
         else:
             rel = eigenvalue_errors(self.results)
-            exact = t["exact"][-1]
+            h = t["h"]
+            # Variable coefficients have no exact spectrum: each level is
+            # compared with the next (self-convergence), so the finest has none.
+            if np.all(np.isnan(t["exact"][-1])) and self.results.levels > 1:
+                rel, h = rel[:-1], h[:-1]
+                out["reference"] = "next level"
+            exact = t["exact"][len(h) - 1]
             nonzero = exact > 0
             out["modes"] = int(exact.size)
             out["betti"] = int(t["harmonic"][-1])
             out["zero_modes"] = int(t["zero_modes"][-1])
-            out["max_eigenvalue_error"] = float(np.nanmax(rel[-1]))
-            out["max_subspace_error"] = float(np.nanmax(t["subspace_error"][-1]))
-            out["max_vector_error"] = float(np.nanmax(t["vector_error"][-1]))
-            if self.results.levels > 1 and nonzero.any():
-                r = np.array([rates(t["h"], rel[:, i])[-1] for i in np.flatnonzero(nonzero)])
+            out["max_eigenvalue_error"] = float(np.nanmax(rel[-1])) if np.isfinite(rel[-1]).any() else None
+            for key in ("subspace_error", "vector_error"):
+                row = t[key][len(h) - 1]
+                out[f"max_{key}"] = float(np.nanmax(row)) if np.isfinite(row).any() else None
+            if len(h) > 1 and nonzero.any():
+                r = np.array([rates(h, rel[:, i])[-1] for i in np.flatnonzero(nonzero)])
                 out["min_eigenvalue_rate"] = float(np.nanmin(r)) if np.isfinite(r).any() else None
             else:
                 out["min_eigenvalue_rate"] = None

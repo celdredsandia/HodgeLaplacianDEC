@@ -13,7 +13,7 @@ namespace {
 
 bool get_string(const char* name, std::string& out)
 {
-    char buf[256];
+    char buf[4096];
     PetscBool set = PETSC_FALSE;
     if (PetscOptionsGetString(nullptr, nullptr, name, buf, sizeof buf, &set)) throw SpecError("bad option " +
                                                                                               std::string(name));
@@ -51,6 +51,33 @@ ProblemSpec spec_from_options()
         if (PetscOptionsGetBool(nullptr, nullptr, "-hodge_matrix_free", &flag, &set))
             throw SpecError("bad option -hodge_matrix_free");
         if (set) s.matrix_free = flag == PETSC_TRUE;
+    }
+    if (get_string("-hodge_physics", str)) s.coefficients.physics = parse_physics(str);
+    for (const char* name : {"density", "conductivity", "permittivity", "permeability", "gauge"}) {
+        if (!get_string(("-hodge_coef_" + std::string(name)).c_str(), str)) continue;
+        // A diagonal tensor separates its n components with '|'.
+        PhysicalCoefficient c;
+        std::size_t start = 0;
+        while (true) {
+            const std::size_t bar = str.find('|', start);
+            c.push_back(CoefficientSpec::parse(str.substr(start, bar - start)));
+            if (bar == std::string::npos) break;
+            start = bar + 1;
+        }
+        s.coefficients.by_name[name] = std::move(c);
+    }
+    if (get_string("-hodge_coef_average", str)) {
+        try {
+            s.coefficients.average = declib::coefficient_average_from_string(str);
+        } catch (const std::exception& e) {
+            throw SpecError(std::string("-hodge_coef_average: ") + e.what());
+        }
+    }
+    {
+        PetscBool flag = PETSC_FALSE, set = PETSC_FALSE;
+        if (PetscOptionsGetBool(nullptr, nullptr, "-hodge_coef_allow_misaligned", &flag, &set))
+            throw SpecError("bad option -hodge_coef_allow_misaligned");
+        if (set) s.coefficients.allow_misaligned = flag == PETSC_TRUE;
     }
     get_int("-hodge_levels", s.levels);
     get_int("-hodge_eigen_count", s.eigen_count);

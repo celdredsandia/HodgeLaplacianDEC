@@ -29,6 +29,24 @@ Real EigenResult::eigenvalue_error(std::size_t i) const
     return exact[i] > 0 ? e / exact[i] : e;
 }
 
+bool has_references(const EigenResult& r)
+{
+    for (Real e : r.exact)
+        if (!std::isnan(e)) return true;
+    return false;
+}
+
+void use_self_convergence(std::vector<EigenResult>& results)
+{
+    for (std::size_t j = 0; j + 1 < results.size(); ++j)
+        if (!results[j].exact.empty() && !has_references(results[j])) {
+            results[j].exact = results[j + 1].computed;
+            // The zero modes (one per Betti number) are exactly zero.
+            for (std::size_t i = 0; i < results[j].exact.size() && i < static_cast<std::size_t>(results[j].harmonic); ++i)
+                results[j].exact[i] = 0;
+        }
+}
+
 std::vector<Real> eigen_rates(const std::vector<EigenResult>& results, std::size_t i,
                               std::vector<Real> EigenResult::*member)
 {
@@ -251,17 +269,27 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
 {
     ProblemSpec spec = spec_in;
     spec.boundary_data = BoundaryData::Homogeneous;
-    spec.problem = ProblemKind::Source; // the discrete problem is built as for a source problem
     const auto P = mesh ? DiscreteProblem::build(spec, level, comm, *mesh) : DiscreteProblem::build(spec, level, comm);
     const int k = P->exact.degree();
-    const auto modes = exact_modes(spec.mesh.lengths, P->solve_boundary, k, spec.eigen_count);
-    const auto nwant = static_cast<PetscInt>(modes.size());
+    const Weights& W = *P->weights;
+    // Exact references: the box spectrum, split and scaled for constant
+    // scalar weights; none for variable weights (eigen_study() compares
+    // each level with the next instead).
+    const bool references = !W.active() || W.scalar_constant();
+    std::vector<ExactMode> modes;
+    if (!W.active())
+        modes = exact_modes(spec.mesh.lengths, P->solve_boundary, k, spec.eigen_count);
+    else if (references)
+        modes = weighted_exact_modes(spec.mesh.lengths, P->solve_boundary, k, spec.eigen_count,
+                                     W.constant_value(k - 1), W.constant_value(k), W.constant_value(k + 1));
+    const auto nwant = static_cast<PetscInt>(references ? modes.size() : static_cast<std::size_t>(spec.eigen_count));
 
     EigenResult r;
     r.level = level;
     r.h = P->h;
     r.harmonic = static_cast<int>(P->harmonic.size());
     for (const auto& m : modes) r.exact.push_back(m.lambda);
+    if (!references) r.exact.assign(static_cast<std::size_t>(nwant), std::numeric_limits<Real>::quiet_NaN());
 
     Operators op;
     std::unique_ptr<MixedSystem> S;
@@ -296,7 +324,25 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
     Real hmin = std::numeric_limits<Real>::max();
     for (std::size_t a = 0; a < spec.mesh.lengths.size(); ++a)
         hmin = std::min(hmin, spec.mesh.lengths[a] / static_cast<Real>(spec.cells_at(level)[a]));
-    const Real bound = 4.0 * spec.dimension / (hmin * hmin);
+    Real bound = 4.0 * spec.dimension / (hmin * hmin);
+    if (W.active()) {
+        // Weighted: scale by the largest ratio of neighbouring weights,
+        // measured as weighted over unweighted inner-product weights.
+        auto range = [&](Vec wv, const declib::SpacePtr& space) -> std::pair<Real, Real> {
+            if (!wv) return {1, 1};
+            Vec w1 = inner_product_weights(*space);
+            check(VecPointwiseDivide(w1, wv, w1));
+            Real lo, hi;
+            check(VecMin(w1, nullptr, &lo));
+            check(VecMax(w1, nullptr, &hi));
+            check(VecDestroy(&w1));
+            return {lo, hi};
+        };
+        const auto [l0, h0] = range(P->w_low, P->V_low);
+        const auto [l1, h1] = range(P->w, P->V0);
+        const auto [l2, h2] = range(P->w_high, P->V_high);
+        bound *= std::max(P->w_low ? h1 / l0 : 0, P->w_high ? h2 / l1 : 0);
+    }
 
     EPS eps = nullptr;
     std::vector<std::pair<Real, PetscInt>> pairs;
@@ -419,7 +465,7 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
     }
 
     const Real nan = std::numeric_limits<Real>::quiet_NaN();
-    const Real scale = std::max<Real>(1, r.exact.back());
+    const Real scale = std::max<Real>(1, references ? r.exact.back() : (pairs.empty() ? 1 : pairs[std::min(pairs.size(), static_cast<std::size_t>(nwant)) - 1].first));
     std::vector<declib::Form> found;
     Vec x;
     check(MatCreateVecs(op.A, &x, nullptr));
@@ -445,10 +491,10 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
     check(EPSDestroy(&eps));
 
     // Eigenspace errors.
-    r.subspace_error.assign(modes.size(), nan);
-    r.vector_error.assign(modes.size(), nan);
+    r.subspace_error.assign(static_cast<std::size_t>(nwant), nan);
+    r.vector_error.assign(static_cast<std::size_t>(nwant), nan);
     for (auto [first, last] : eigenspaces(r.exact)) {
-        if (static_cast<std::size_t>(last) > found.size()) break;
+        if (!references || static_cast<std::size_t>(last) > found.size()) break;
         std::vector<declib::Form> E, H;
         for (int i = first; i < last; ++i) {
             const auto& f = modes[static_cast<std::size_t>(i)].form;
@@ -481,6 +527,7 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
     if (output) {
         const std::string j = std::to_string(level);
         output->save(*P->manifold, "level_" + j);
+        save_coefficients(*output, *P);
         const bool proxies = k > 0 && k < spec.dimension;
         const auto kind = P->exact.field_kind();
         for (std::size_t i = 0; i < found.size(); ++i) {
@@ -509,6 +556,7 @@ std::vector<EigenResult> eigen_study(const ProblemSpec& spec, MPI_Comm comm, con
     if (output) write_problem(*output, spec, plan_boundary_conditions(spec, *make_mesh_factory(spec)).hodge_dual);
     std::vector<EigenResult> out;
     for (int l = 0; l < spec.levels; ++l) out.push_back(solve_eigen(spec, l, comm, prefix, output));
+    use_self_convergence(out);
     if (output) write_spectrum(*output, out);
     return out;
 }

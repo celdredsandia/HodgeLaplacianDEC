@@ -48,8 +48,10 @@
 #include <declib/forms/form.hpp>
 #include <declib/forms/form_space.hpp>
 #include <declib/manifold/discrete_manifold.hpp>
+#include <declib/operators/derived.hpp>
 
 #include "hodge/bc_translator.hpp"
+#include "hodge/coefficient.hpp"
 #include "hodge/manufactured.hpp"
 #include "hodge/mesh_factory.hpp"
 #include "hodge/problem_spec.hpp"
@@ -64,6 +66,14 @@ namespace hodge {
  * All entries are positive. The caller owns the result.
  */
 [[nodiscard]] Vec inner_product_weights(const declib::FormSpace& space);
+
+/**
+ * @brief The diagonal of the weighted inner product \f$(\alpha, \beta)_w = \int w\, \alpha \wedge \star\beta\f$ on @p space.
+ *
+ * As inner_product_weights(const declib::FormSpace&), with the material star
+ * \f$\star_w\f$ of @p material (the plain star when null). The caller owns the result.
+ */
+[[nodiscard]] Vec inner_product_weights(const declib::FormSpace& space, declib::MaterialPtr material);
 
 /// @brief \f$\sum_i w_i a_i b_i\f$ for forms of a space with weights @p w.
 [[nodiscard]] Real weighted_dot(Vec w, const declib::Form& a, const declib::Form& b);
@@ -92,6 +102,8 @@ struct DiscreteProblem {
     BCPlan plan;                                    ///< How the conditions are imposed.
     std::shared_ptr<const declib::DiscreteManifold> manifold; ///< The mesh.
     ManufacturedForm exact{1, 0};                   ///< Exact solved form (\f$u\f$, or \f$\star u\f$ under the Hodge dual).
+    std::shared_ptr<const Weights> weights;         ///< Coefficient weights \f$w_j\f$ of the solved form (inactive without coefficients).
+    declib::MaterialSet materials;                  ///< DecLib materials of the weights on this mesh (empty without coefficients).
     std::vector<AxisBC> solve_boundary;             ///< Per-axis conditions on the solved form.
     declib::SpacePtr V;                             ///< Solved space, with essential conditions carrying the exact values.
     declib::SpacePtr V0;                            ///< Solved space without conditions.
@@ -109,7 +121,10 @@ struct DiscreteProblem {
     std::optional<declib::Form> a_du;               ///< Affine part of \f$du\f$ (data on dual boundary cells).
     std::optional<declib::Form> a_delta;            ///< Affine part of \f$\delta(du)\f$ (natural data on primal-hosted forms).
     std::optional<declib::Form> a_laplacian;        ///< \f$a_\Delta = d (P a_\sigma + g_\sigma) + a_{d\sigma} + \delta a_{du} + a_\delta\f$, in V.
-    std::vector<declib::Form> harmonic;             ///< Discrete harmonic forms, orthonormal in the inner product.
+    std::vector<declib::Form> harmonic;             ///< Discrete harmonic forms, orthonormal in the (weighted) inner product.
+
+    /// @brief The exact solved form with the weights: \f$\delta_w\f$, \f$L_w\f$ and the natural data.
+    [[nodiscard]] WeightedExact weighted_exact() const { return WeightedExact(exact, weights); }
 
     /**
      * @brief Build the problem of @p spec at @p level.

@@ -57,6 +57,44 @@ Problem options
        (:math:`\tr u`, :math:`\tr\delta u` on essential faces, :math:`\tr\star u`, :math:`\tr\star du` on
        natural faces)
 
+Material coefficients
+---------------------
+
+Coefficient problems (:doc:`../theory/coefficients`) weight the inner
+products with physically named coefficients. Which names a problem accepts,
+and whether they enter inverted, follows from the physics, the degree and the
+orientation; a name that does not enter is an error.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Option
+     - Values
+   * - ``-hodge_physics``
+     - ``diffusion`` (``density``, ``conductivity``, ``gauge``) or ``electromagnetics``
+       (``permittivity``, ``permeability``, ``gauge``)
+   * - ``-hodge_coef_<name>``
+     - one coefficient: ``constant:V``, ``trig:MEAN:A,wx,wy,wz,px,py,pz[;...]``,
+       ``layers:AXIS:x1,...:v0,...``, ``box:LO:HI:IN:OUT`` (corners comma-separated) or
+       ``checkpoint:FILE:DATASET``; a diagonal tensor separates its :math:`n` entries with ``|``
+       (``conductivity``, ``permittivity``, ``permeability``)
+   * - ``-hodge_coef_average``
+     - ``layered`` (default), ``arithmetic``, ``harmonic`` or ``point``
+   * - ``-hodge_coef_allow_misaligned``
+     - accept layer and box interfaces off the primal grid planes
+
+Source problems need ``constant`` or ``trig`` coefficients (the manufactured
+forcing differentiates them). Eigenproblems take any type; with constant
+scalar coefficients the exact spectrum is known, otherwise each level is
+compared with the next and the table shows the next-to-finest level.
+
+.. code-block:: bash
+
+   hodge-cli -hodge_problem eigen -hodge_dim 2 -hodge_k 1 -hodge_bc_x essential \
+             -hodge_physics electromagnetics \
+             -hodge_coef_permittivity "layers:x:0.5:1,4|constant:2" -hodge_coef_permeability constant:3 \
+             -hodge_cells 16 -hodge_levels 4 -hodge_solve
+
 Actions
 -------
 

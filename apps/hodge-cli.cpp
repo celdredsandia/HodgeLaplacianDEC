@@ -59,13 +59,19 @@ void run_eigen(const hodge::ProblemSpec& spec, declib::CheckpointFile* file)
         PetscPrintf(PETSC_COMM_WORLD, "%6d %12.4e %10" PetscInt_FMT " %6zu %6d %6d %6d\n", r.level, (double)r.h, r.dofs,
                     r.exact.size(), r.converged, r.zero_modes, r.harmonic);
     }
+    // Variable weights: no exact spectrum, so each level is compared with the next.
+    const bool self = !hodge::has_references(results.front());
+    hodge::use_self_convergence(results);
     if (file) hodge::write_spectrum(*file, results);
-    const auto& last = results.back();
+    if (self && results.size() < 2) return;
+    if (self) PetscPrintf(PETSC_COMM_WORLD, "no exact spectrum: 'exact' is the next finer level\n");
+    std::vector<hodge::EigenResult> shown(results.begin(), results.end() - (self ? 1 : 0));
+    const auto& last = shown.back();
     PetscPrintf(PETSC_COMM_WORLD, "%4s %14s %14s %11s %11s %11s %7s %7s\n", "mode", "exact", "computed", "rel_err",
                 "angle", "vec_max", "rate", "angle_r");
     for (std::size_t i = 0; i < last.exact.size(); ++i) {
-        const auto rate = hodge::eigen_rates(results, i);
-        const auto arate = hodge::eigen_rates(results, i, &hodge::EigenResult::subspace_error);
+        const auto rate = hodge::eigen_rates(shown, i);
+        const auto arate = hodge::eigen_rates(shown, i, &hodge::EigenResult::subspace_error);
         PetscPrintf(PETSC_COMM_WORLD, "%4zu %14.8f %14.8f %11.3e %11.3e %11.3e %7.2f %7.2f\n", i,
                     (double)last.exact[i], (double)last.computed[i], (double)last.eigenvalue_error(i),
                     (double)last.subspace_error[i], (double)last.vector_error[i],

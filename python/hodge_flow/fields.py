@@ -300,13 +300,57 @@ def _eigen_figures(dp, r: res.Results, j: int, directory: Path, stem: str, fmt: 
     return [out]
 
 
+def _coefficient_figures(dp, r: res.Results, j: int, directory: Path, stem: str, fmt: str, dpi: int) -> list[Path]:
+    """The material coefficients of level ``j`` (``coefficient_<name>_<j>``), one panel per (component of a) name."""
+    from .plot import SERIES, _plt, _style, _title
+
+    suffix = f"_{j}"
+    names = sorted(nm for nm in dp.list_forms(r.path) if nm.startswith("coefficient_") and nm.endswith(suffix))
+    if not names:
+        return []
+    forms = [dp.load_form(r.path, nm) for nm in names]
+    n = forms[0].dim
+    if n == 3:  # 3D coefficient views are left to ParaView (the .xmf of the results file)
+        return []
+    panels = []
+    for nm, f in zip(names, forms):
+        label = nm[len("coefficient_"):-len(suffix)]
+        rank = f.bundle_rank
+        for c in range(rank):
+            panels.append((f, c if rank > 1 else None, label + (f" ({'xyz'[c]}{'xyz'[c]})" if rank > 1 else "")))
+    plt = _plt()
+    out = directory / f"{stem}-coefficients.{fmt}"
+    cells = "x".join(str(c) for c in forms[0].mesh.cells)
+    head = f"{r.attrs.get('coefficients', '')}, level {j} ({cells} cells)"
+    if n == 1:
+        fig, ax = plt.subplots(figsize=(6.4, 3.6), layout="constrained")
+        for i, (f, c, t) in enumerate(panels):
+            dp.plot_1d(f, ax=ax, component=c, color=SERIES[i % len(SERIES)], linewidth=1.8, label=t)
+        ax.legend(frameon=False, fontsize=8)
+        _style(ax)
+    else:
+        rows, cols = _grid(len(panels))
+        fig, axes = plt.subplots(rows, cols, figsize=(4.3 * cols, 3.8 * rows), layout="constrained", squeeze=False)
+        for i, (f, c, t) in enumerate(panels):
+            dp.plot_scalar_2d(f, ax=axes.flat[i], component=c, cmap="cividis")
+            axes.flat[i].set_title(t, fontsize=10)
+        for a in list(axes.flat)[len(panels):]:
+            a.set_visible(False)
+    fig.suptitle(_title(head, int(12 * fig.get_figwidth())), fontsize=10)
+    fig.savefig(out, dpi=dpi)
+    plt.close(fig)
+    return [out]
+
+
 def plot_fields(run: res.Run, directory: str | Path, *, level: int | None = None, modes: int = 6,
                 fmt: str = "png", dpi: int = 150) -> list[Path]:
     """Field figures of one run at ``level`` (the finest by default), written into ``directory``.
 
     Source problems: ``<run>-fields`` (computed and exact solved form, and
     the error; 3D runs write the error to ``<run>-error.png``). Eigenproblems:
-    ``<run>-modes``, the first ``modes`` eigenforms. 3D figures are PNG
+    ``<run>-modes``, the first ``modes`` eigenforms. Runs with material
+    coefficients add ``<run>-coefficients`` (1D and 2D), the coefficients at
+    the cell centres, one panel per diagonal-tensor entry. 3D figures are PNG
     screenshots rendered off screen by pyvista and are skipped (with a
     warning) without it.
     """
@@ -321,5 +365,7 @@ def plot_fields(run: res.Run, directory: str | Path, *, level: int | None = None
         return []
     j = _level(r, level)
     if r.problem == "source":
-        return _source_figures(dp, r, j, d, run.name, fmt, dpi)
-    return _eigen_figures(dp, r, j, d, run.name, fmt, dpi, modes)
+        out = _source_figures(dp, r, j, d, run.name, fmt, dpi)
+    else:
+        out = _eigen_figures(dp, r, j, d, run.name, fmt, dpi, modes)
+    return out + _coefficient_figures(dp, r, j, d, run.name, fmt, dpi)

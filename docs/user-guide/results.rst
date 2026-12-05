@@ -27,7 +27,10 @@ DecLib's checkpointing guide), a results file has:
    when natural conditions on a dual-hosted form make the solver work with
    :math:`\star u` (see :doc:`../theory/discrete`), and ``field_kind``: how
    the saved forms are read as vectors, ``one_form`` for 1-forms in 2D and
-   ``components`` otherwise.
+   ``components`` otherwise. ``physics`` is ``none``, or ``diffusion`` or
+   ``electromagnetics`` for a coefficient problem, which also has
+   ``coefficients`` (for example
+   ``electromagnetics permittivity=layers:0:0.5:1,4|constant:2 average=layered``).
 ``/hodge/convergence`` (datasets, one entry per level)
    ``level``, ``dofs``, ``harmonic``, ``iterations`` and ``reason`` (integers,
    shape (levels, 1)); ``h``, ``error_max``, ``error_l2``, ``error_l2_d`` and
@@ -45,7 +48,9 @@ Meshes ``level_<j>`` and forms on them
    ``exact_field_<j>`` is the exact solved form evaluated at the cell
    centres, in the same space as the proxies (for every :math:`k`), from
    which ``hodge-flow collect`` measures the error of the reconstructed field
-   (:doc:`workflow`).
+   (:doc:`workflow`). Coefficient problems add ``coefficient_<name>_<j>``,
+   the physical coefficients at the cell centres (0-forms, with :math:`n`
+   components for a diagonal tensor).
 
 Eigenproblems (``-hodge_problem eigen``, or ``hodge::eigen_study``) write
 the same ``/hodge`` attributes and, instead of the convergence group and the
@@ -56,11 +61,15 @@ fields above:
    ``iterations`` (integers, one entry per level), ``h`` (doubles), and
    ``exact``, ``computed``, ``subspace_error`` and ``vector_error``
    (doubles, shape (levels, modes)). ``hodge::read_spectrum`` returns them
-   as ``EigenResult`` values.
+   as ``EigenResult`` values. Variable coefficients have no exact spectrum:
+   ``exact`` of level :math:`j` is ``computed`` of level :math:`j+1` (zero
+   for the zero modes), NaN on the finest level, and the subspace and vector
+   errors are NaN.
 Meshes ``level_<j>`` and forms on them
    ``mode_<j>_<i>``, the computed eigenforms in increasing order of
    eigenvalue, normalized in the discrete :math:`L^2` inner product; for
-   :math:`0 < k < n` also ``mode_<j>_<i>_proxy``.
+   :math:`0 < k < n` also ``mode_<j>_<i>_proxy``; and
+   ``coefficient_<name>_<j>`` for coefficient problems.
 
 Reading results
 ---------------

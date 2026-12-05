@@ -18,6 +18,83 @@ from typing import Any
 
 AXES = ("x", "y", "z")
 
+COEFFICIENT_NAMES = ("density", "conductivity", "permittivity", "permeability", "gauge")
+TENSOR_NAMES = ("conductivity", "permittivity", "permeability")
+
+
+def physical_slots(physics: str, n: int, ks: int) -> dict[str, tuple[str, int, bool]]:
+    """The slots of the straight ``ks``-form problem: ``{slot: (name, power, tensor_allowed)}``.
+
+    Mirror of ``hodge::physical_slots()`` (``include/hodge/coefficient.hpp``):
+    slots ``lower``, ``mass`` and ``upper`` weight the degrees ``ks-1``,
+    ``ks`` and ``ks+1``; power -1 means the slot weight is the reciprocal.
+    Raises :class:`ValueError` for diffusion of straight 1-forms in 3D.
+    """
+
+    def tensor(d: int) -> bool:
+        return n == 1 or d in (1, n - 1)
+
+    t: dict[str, tuple[str, int, bool]] = {}
+    if physics == "diffusion":
+        if ks == 0:
+            t = {"mass": ("density", 1, False), "upper": ("conductivity", 1, tensor(1))}
+        elif ks == n:
+            t = {"lower": ("conductivity", -1, tensor(n - 1)), "mass": ("density", -1, False)}
+        elif ks == n - 1:
+            t = {"lower": ("gauge", 1, False), "mass": ("conductivity", -1, tensor(n - 1)),
+                 "upper": ("density", -1, False)}
+        else:
+            raise ValueError(f"diffusion has no proxy for straight {ks}-forms in {n}D; use electromagnetics")
+    elif physics == "electromagnetics":
+        if ks == 1:
+            t = {"lower": ("gauge", 1, False), "mass": ("permittivity", 1, tensor(1))}
+            if n >= 2:
+                t["upper"] = ("permeability", -1, n == 3)
+        elif ks == 2 and n == 3:
+            t = {"lower": ("gauge", 1, False), "mass": ("permeability", -1, True)}
+        elif ks == 0:
+            t = {"upper": ("permittivity", 1, tensor(1))}
+        elif ks == n:
+            t = {"lower": ("permittivity", -1, tensor(n - 1))}
+    return t
+
+
+def _coefficient_kinds(value) -> list[str]:
+    items = value if isinstance(value, list) else [value]
+    return ["constant" if isinstance(v, (int, float)) else str(v).split(":", 1)[0] for v in items]
+
+
+def _coefficient_errors(c: dict) -> list[str]:
+    coefs = c.get("coefficients")
+    if not isinstance(coefs, dict) or "physics" not in coefs:
+        return []
+    n, k = c["dimension"], c["degree"]
+    ks = k if c.get("orientation", "straight") == "straight" else n - k
+    try:
+        slots = physical_slots(coefs["physics"], n, ks)
+    except ValueError as e:
+        return [f"coefficients/physics: {e}"]
+    by_name = {name: tensor for name, _, tensor in slots.values()}
+    out = []
+    for name in COEFFICIENT_NAMES:
+        if name not in coefs:
+            continue
+        if name not in by_name:
+            allowed = ", ".join(by_name) or "none"
+            out.append(f"coefficients/{name}: does not enter this {coefs['physics']} problem (allowed: {allowed})")
+            continue
+        v = coefs[name]
+        if isinstance(v, list) and len(v) > 1:
+            if not by_name[name]:
+                out.append(f"coefficients/{name}: must be a scalar here")
+            elif len(v) != n:
+                out.append(f"coefficients/{name}: a diagonal tensor needs {n} entries, got {len(v)}")
+        if c.get("problem", "source") == "source" and any(
+            kind not in ("constant", "trig") for kind in _coefficient_kinds(v)
+        ):
+            out.append(f"coefficients/{name}: source problems need constant or trig coefficients")
+    return out
+
 
 class ConfigError(ValueError):
     """A configuration that fails the schema or a semantic check.
@@ -97,6 +174,7 @@ def _semantic_errors(c: dict) -> list[str]:
             out.append("matrix_free: only for source problems")
     elif "eigen" in c:
         out.append("eigen: only for eigen problems")
+    out += _coefficient_errors(c)
     if c.get("matrix_free"):
         if c.get("formulation", "primal") != "primal":
             out.append("matrix_free: needs the primal formulation")
@@ -144,6 +222,10 @@ def normalize(config: dict) -> dict:
         c.setdefault("eigen", {}).setdefault("count", 10)
         for key in ("manufactured", "boundary_data", "matrix_free"):
             c.pop(key, None)
+    if "coefficients" in c:
+        coefs = c["coefficients"]
+        coefs.setdefault("average", "layered")
+        coefs.setdefault("allow_misaligned", False)
     c.setdefault("solver_options", {})
     return c
 
@@ -188,6 +270,17 @@ def to_options(config: dict) -> list[str]:
             o.append("-hodge_matrix_free")
     else:
         o.append(f"-hodge_eigen_count {c['eigen']['count']}")
+    if "coefficients" in c:
+        coefs = c["coefficients"]
+        o.append(f"-hodge_physics {coefs['physics']}")
+        for name in COEFFICIENT_NAMES:
+            if name in coefs:
+                items = coefs[name] if isinstance(coefs[name], list) else [coefs[name]]
+                text = "|".join(f"constant:{v!r}" if isinstance(v, (int, float)) else v for v in items)
+                o.append(f"-hodge_coef_{name} {text}")
+        o.append(f"-hodge_coef_average {coefs['average']}")
+        if coefs["allow_misaligned"]:
+            o.append("-hodge_coef_allow_misaligned")
     for name, v in c["solver_options"].items():
         o.append(f"-{name}" if v is True else f"-{name} {_value(v)}")
     return o
@@ -221,6 +314,8 @@ def stem(config: dict) -> str:
         c["formulation"],
         bc,
     ]
+    if "coefficients" in c:
+        parts.append({"diffusion": "diff", "electromagnetics": "em"}[c["coefficients"]["physics"]])
     return "-".join(parts) + "-" + config_hash(config)
 
 
@@ -242,8 +337,11 @@ def template() -> str:
             if desc:
                 lines.append(f"{pad}# {desc}")
             if p.get("type") == "object" and "properties" in p and key != "boundary":
-                off = commented or key == "eigen"
-                note = "  # eigen problems only (drop manufactured and boundary_data)" if key == "eigen" else ""
+                off = commented or key in ("eigen", "coefficients")
+                note = {
+                    "eigen": "  # eigen problems only (drop manufactured and boundary_data)",
+                    "coefficients": "  # material coefficients (optional)",
+                }.get(key, "")
                 lines.append(f"{pad}{'# ' if off else ''}{key}:{note}")
                 emit(p["properties"], p.get("required", []), indent + 1, off)
                 continue
@@ -279,6 +377,8 @@ def reference_rst() -> str:
     def kind(p: dict) -> str:
         if "enum" in p:
             return " | ".join(f"``{v}``" for v in p["enum"])
+        if p.get("$ref") == "#/$defs/coefficient":
+            return "number | string | list (tensor)"
         if "$ref" in p:
             return "``periodic`` | ``essential`` | ``natural`` | ``{low, high}``"
         if "oneOf" in p:

@@ -54,7 +54,7 @@ Mat upper_block(const DiscreteProblem& P)
 Mat assemble_primal(const DiscreteProblem& P, PrimalOperator op)
 {
     if (op == PrimalOperator::DecLib) {
-        Mat A = declib::hodge_laplacian(P.V)->assemble(MATAIJ);
+        Mat A = declib::hodge_laplacian(P.V, P.materials)->assemble(MATAIJ);
         check(MatDiagonalScale(A, P.w, nullptr));
         return A;
     }

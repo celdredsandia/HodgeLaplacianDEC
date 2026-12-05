@@ -11,6 +11,15 @@ Problem specification
 .. doxygenfile:: problem_spec.hpp
    :project: HodgeLaplacianDEC
 
+Material coefficients
+---------------------
+
+.. doxygenfile:: coefficient_spec.hpp
+   :project: HodgeLaplacianDEC
+
+.. doxygenfile:: coefficient.hpp
+   :project: HodgeLaplacianDEC
+
 Enumerations
 ------------
 
@@ -37,6 +46,9 @@ Boundary-condition translator
 
 Manufactured solutions
 ----------------------
+
+.. doxygenfile:: trig_term.hpp
+   :project: HodgeLaplacianDEC
 
 .. doxygenfile:: manufactured.hpp
    :project: HodgeLaplacianDEC

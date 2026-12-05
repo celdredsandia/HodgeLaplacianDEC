@@ -90,6 +90,20 @@ struct EigenResult {
                                       std::vector<declib::Form>* vectors = nullptr, const MeshFactory* mesh = nullptr);
 
 /**
+ * @brief Self-convergence references for levels without exact ones.
+ *
+ * Variable weights have no exact spectrum: solve_eigen() leaves
+ * EigenResult::exact NaN. This sets the reference of level \f$j\f$ to the
+ * computed eigenvalues of level \f$j+1\f$; the finest level keeps NaN.
+ * The rates of \f$|\lambda_j - \lambda_{j+1}|\f$ are those of the error for
+ * refinement factor 2 and order 2. eigen_study() calls it.
+ */
+void use_self_convergence(std::vector<EigenResult>& results);
+
+/// @brief True if @p r has exact references (not all NaN).
+[[nodiscard]] bool has_references(const EigenResult& r);
+
+/**
  * @brief solve_eigen() at levels \f$0, \dots, \f$ `spec.levels - 1`.
  *
  * With @p output, also writes the problem description and the spectra

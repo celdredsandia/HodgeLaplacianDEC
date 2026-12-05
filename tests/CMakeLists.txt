@@ -22,6 +22,7 @@ add_executable(hodge_tests
   test_output.cpp
   test_eigen.cpp
   test_mesh_factory.cpp
+  test_coefficient.cpp
 )
 target_link_libraries(hodge_tests PRIVATE Hodge::hodge GTest::gtest)
 

@@ -101,3 +101,43 @@ def test_cli_validate_and_options(tmp_path, capsys):
     assert "degree" in capsys.readouterr().out
     assert hcli.main(["options", str(good)]) == 0
     assert "-hodge_bc_x essential" in capsys.readouterr().out
+
+
+MATERIAL_EIGEN = {
+    "problem": "eigen",
+    "dimension": 2,
+    "degree": 1,
+    "boundary": {"x": "essential"},
+    "mesh": {"cells": 8},
+    "refinement": {"levels": 3},
+    "eigen": {"count": 4},
+    "coefficients": {"physics": "electromagnetics", "permittivity": ["layers:x:0.5:1,4", 2], "permeability": 3},
+}
+MATERIAL_SOURCE = {
+    **SOURCE,
+    "orientation": "straight",
+    "coefficients": {"physics": "electromagnetics", "permittivity": "trig:2:0.5,6.283185307179586,0,0,0,0,0",
+                     "gauge": 1.5},
+}
+
+
+def test_material_runs(tmp_path, cli):
+    """Coefficient runs: options, self-convergence summary, coefficient figures."""
+    from hodge_flow import fields
+
+    out = run.run_many([MATERIAL_SOURCE, MATERIAL_EIGEN], tmp_path, jobs=2, cli=cli, progress=None)
+    for r in out:
+        assert r.status == "ok", (r.directory / "log.txt").read_text()
+    runs = {r.results.problem: r for r in res.collect(tmp_path, field_errors=False)}
+    s = runs["source"].summary()
+    assert s["physics"] == "electromagnetics" and "permittivity=trig" in s["coefficients"]
+    assert s["converged"] and s["rate_error_l2"] > 1.7
+    e = runs["eigen"].summary()
+    assert e["reference"] == "next level"
+    assert e["zero_modes"] == e["betti"] == 1  # essential x, periodic y: one harmonic 1-form
+    assert e["min_eigenvalue_rate"] > 1.5
+    assert e["max_subspace_error"] is None
+    if fields.available():
+        paths = fields.plot_fields(runs["eigen"], tmp_path / "plots")
+        names = [p.name for p in paths]
+        assert any(nm.endswith("-coefficients.png") for nm in names), names

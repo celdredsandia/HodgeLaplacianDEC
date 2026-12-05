@@ -1,6 +1,7 @@
 #include "hodge/output.hpp"
 
 #include <algorithm>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -166,6 +167,22 @@ void write_problem(declib::CheckpointFile& file, const ProblemSpec& spec, bool s
     // How the proxies read the saved forms (ManufacturedForm::field_kind()).
     const int saved_degree = solved_dual ? spec.dimension - spec.degree : spec.degree;
     attr(v, "field_kind", std::string(spec.dimension == 2 && saved_degree == 1 ? "one_form" : "components"));
+    attr(v, "physics", spec.coefficients.empty() ? std::string("none") : to_string(spec.coefficients.physics));
+    if (!spec.coefficients.empty()) attr(v, "coefficients", spec.coefficients.summary());
+}
+
+void save_coefficients(declib::CheckpointFile& file, const DiscreteProblem& problem)
+{
+    if (!problem.weights || !problem.weights->active()) return;
+    std::set<std::string> done;
+    const std::string j = std::to_string(problem.level);
+    for (int d = 0; d < 4; ++d) {
+        if (!problem.weights->has(d)) continue;
+        const std::string& name = problem.weights->name(d);
+        if (!done.insert(name).second) continue;
+        // cell_values() gives the coefficient itself, also for a reciprocal slot.
+        file.save(problem.materials[d]->cell_values(*problem.manifold), "coefficient_" + name + "_" + j);
+    }
 }
 
 void save_level(declib::CheckpointFile& file, const DiscreteProblem& problem, const declib::Form& x)
@@ -190,6 +207,7 @@ void save_level(declib::CheckpointFile& file, const DiscreteProblem& problem, co
     const auto R = declib::ProxyReconstruction::create(x.space_ptr(), kind);
     file.save(R->range()->from_function(problem.exact.function(), declib::FieldKind::Components),
               "exact_field_" + j);
+    save_coefficients(file, problem);
 }
 
 void write_results(declib::CheckpointFile& file, const ProblemSpec& spec, const std::vector<SourceResult>& results)

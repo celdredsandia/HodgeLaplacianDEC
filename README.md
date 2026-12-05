@@ -4,7 +4,11 @@ Solves the Hodge Laplacian and Hodge eigenvalue problems for scalar-valued
 differential forms with [DecLib](https://github.com/celdredsandia/DecLib):
 straight and twisted k-forms (k = 0 … n) in 1D, 2D and 3D, with periodic,
 essential and natural boundary conditions per face, on both of DecLib's grid
-mappings. Structured grids now; unstructured grids once DecLib supports them.
+mappings, with optional material coefficients (diffusion: density and
+conductivity; electromagnetics: permittivity and permeability; scalar or
+diagonal tensors, smooth, layered or read from a checkpoint) through DecLib's
+material Hodge star. Structured grids now; unstructured grids once DecLib
+supports them.
 
 Documentation: https://celdredsandia.github.io/HodgeLaplacianDEC/ (installation,
 quickstart, user guide, worked examples, theory and API reference; sources in

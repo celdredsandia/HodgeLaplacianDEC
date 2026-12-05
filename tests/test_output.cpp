@@ -201,3 +201,57 @@ TEST(Output, SpectrumFileRoundTrips)
         std::remove((path + ".xmf").c_str());
     }
 }
+
+// Coefficient runs save the physical coefficients of every level, and an
+// eigen study without exact references compares each level with the next.
+TEST(Output, CoefficientFields)
+{
+    if (!declib::CheckpointFile::available()) GTEST_SKIP() << "DecLib built without HDF5";
+#ifndef HODGE_HAVE_SLEPC
+    GTEST_SKIP() << "built without SLEPc";
+#endif
+    ProblemSpec spec = test::make_spec(2, 1, Orientation::Straight, GridMapping::straight_on_primal(),
+                                       {AxisBC::both(BCKind::Essential), AxisBC::periodic()}, 8);
+    spec.problem = ProblemKind::Eigen;
+    spec.eigen_count = 4;
+    spec.levels = 2;
+    spec.coefficients.physics = Physics::Electromagnetics;
+    spec.coefficients.by_name["permittivity"] = {CoefficientSpec::parse("layers:0:0.5:1,4"),
+                                                 CoefficientSpec::parse("constant:2")};
+    spec.coefficients.by_name["permeability"] = {CoefficientSpec::parse("constant:3")};
+    spec.validate();
+    const std::string path = file_name("coefficients");
+    std::vector<EigenResult> results;
+    {
+        auto out = declib::CheckpointFile::open(PETSC_COMM_WORLD, path, declib::FileMode::Write);
+        results = eigen_study(spec, PETSC_COMM_WORLD, "hodge_eigen_", out.get());
+        out->close();
+    }
+    ASSERT_EQ(results.size(), 2u);
+    EXPECT_TRUE(has_references(results[0]));
+    EXPECT_FALSE(has_references(results[1]));
+    // Zero modes (one per Betti number) are referenced to exactly 0.
+    ASSERT_EQ(results[0].harmonic, 1);
+    EXPECT_EQ(results[0].exact[0], 0);
+    for (std::size_t i = 1; i < results[0].exact.size(); ++i) EXPECT_EQ(results[0].exact[i], results[1].computed[i]);
+    auto in = declib::CheckpointFile::open(PETSC_COMM_WORLD, path, declib::FileMode::Read);
+    EXPECT_EQ(read_summary(*in), spec.summary());
+    for (int j = 0; j < 2; ++j) {
+        const auto M = in->load_manifold("level_" + std::to_string(j));
+        // Cell-centre values: twisted 0-forms on straight-on-primal meshes.
+        const auto Vt = M->space(0, Orientation::Twisted, declib::Bundle::trivial(2));
+        const declib::Form eps = in->load(Vt, "coefficient_permittivity_" + std::to_string(j));
+        const declib::Form want = Vt->from_function([](std::span<const Real> x, std::span<Scalar> v) {
+            v[0] = x[0] < 0.5 ? 1 : 4;
+            v[1] = 2;
+        });
+        EXPECT_LT(max_diff(eps, want), 1e-14);
+        const auto Vs = M->space(0, Orientation::Twisted);
+        EXPECT_NEAR(in->load(Vs, "coefficient_permeability_" + std::to_string(j)).norm_max(), 3, 1e-14);
+    }
+    in->close();
+    PetscBarrier(nullptr);
+    PetscMPIInt rank;
+    MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+    if (rank == 0) std::remove(path.c_str());
+}

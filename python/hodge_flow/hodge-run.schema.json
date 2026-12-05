@@ -173,6 +173,58 @@
         }
       }
     },
+    "coefficients": {
+      "description": "Material coefficients: the weights of the material Hodge stars, named physically. Which names a problem accepts, and whether they enter inverted, depends on the physics, the degree and the orientation (see the theory page 'Material coefficients'). Omit for the unweighted problem.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "physics"
+      ],
+      "properties": {
+        "physics": {
+          "description": "Names in use: diffusion (density, conductivity, gauge) or electromagnetics (permittivity, permeability, gauge).",
+          "enum": [
+            "diffusion",
+            "electromagnetics"
+          ]
+        },
+        "average": {
+          "description": "Diamond average of the material star.",
+          "enum": [
+            "layered",
+            "arithmetic",
+            "harmonic",
+            "point"
+          ],
+          "default": "layered"
+        },
+        "allow_misaligned": {
+          "description": "Accept layer and box interfaces off the primal grid planes of level 0.",
+          "type": "boolean",
+          "default": false
+        },
+        "density": {
+          "$ref": "#/$defs/coefficient",
+          "description": "Diffusion: mass density (capacity) of the scalar."
+        },
+        "conductivity": {
+          "$ref": "#/$defs/coefficient",
+          "description": "Diffusion: conductivity (scalar or diagonal tensor)."
+        },
+        "permittivity": {
+          "$ref": "#/$defs/coefficient",
+          "description": "Electromagnetics: permittivity (scalar or diagonal tensor)."
+        },
+        "permeability": {
+          "$ref": "#/$defs/coefficient",
+          "description": "Electromagnetics: permeability (scalar, or diagonal tensor in 3D)."
+        },
+        "gauge": {
+          "$ref": "#/$defs/coefficient",
+          "description": "Weight of the gauge (lower) term, a scalar."
+        }
+      }
+    },
     "refinement": {
       "description": "Convergence study: number of levels and the cell factor between them.",
       "type": "object",
@@ -248,6 +300,35 @@
             "high": {
               "$ref": "#/$defs/face_bc"
             }
+          }
+        }
+      ]
+    },
+    "coefficient_value": {
+      "description": "One scalar coefficient: a positive number (constant) or a string in hodge-cli's grammar: constant:V, trig:MEAN:A,wx,wy,wz,px,py,pz[;...], layers:AXIS:x1,...:v0,..., box:LO:HI:INSIDE:OUTSIDE (corners comma-separated) or checkpoint:FILE:DATASET.",
+      "oneOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^(constant|trig|layers|box|checkpoint):"
+        }
+      ]
+    },
+    "coefficient": {
+      "description": "A scalar coefficient, or a diagonal tensor as a list of one entry per axis (conductivity, permittivity and permeability, where their slot allows).",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/coefficient_value"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/coefficient_value"
           }
         }
       ]

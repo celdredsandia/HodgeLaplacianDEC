@@ -68,7 +68,7 @@ declib::Form u_rhs(const DiscreteProblem& P, bool with_sigma_part)
         r.axpy(-1, *P.a_laplacian);
     } else {
         if (P.a_dsigma) r.axpy(-1, *P.a_dsigma);
-        if (P.a_du) r.axpy(-1, (*declib::codifferential(P.V_high))(*P.a_du));
+        if (P.a_du) r.axpy(-1, (*declib::codifferential(P.V_high, P.materials))(*P.a_du));
         if (P.a_delta) r.axpy(-1, *P.a_delta);
     }
     check(VecPointwiseMult(r.global_vec(), r.global_vec(), P.w));
@@ -119,8 +119,8 @@ void measure(const DiscreteProblem& P, declib::Form& x, const declib::Form* sigm
         r.error_l2_d = relative(weighted_dot(P.w_high, ed, ed), weighted_dot(P.w_high, exact, exact));
     }
     if (P.V_low) {
-        const ManufacturedForm dw = w.codifferential();
-        const declib::Form exact = P.V_low->from_function(dw.function(), dw.field_kind());
+        const WeightedExact we = P.weighted_exact();
+        const declib::Form exact = P.V_low->from_function(we.codifferential(), we.field_kind(we.degree() - 1));
         declib::Form es = sigma ? sigma->copy() : P.codifferential_of(x);
         es.axpy(-1, exact);
         r.error_l2_delta = relative(weighted_dot(P.w_low, es, es), weighted_dot(P.w_low, exact, exact));
@@ -136,7 +136,7 @@ declib::Form solve_primal(const DiscreteProblem& P, MPI_Comm comm, const std::st
     Mat K = nullptr;
     ShellContext ctx;
     if (P.spec.matrix_free) {
-        ctx.L = declib::hodge_laplacian(P.V)->shell();
+        ctx.L = declib::hodge_laplacian(P.V, P.materials)->shell();
         check(VecDuplicate(P.w, &ctx.w));
         check(VecCopy(P.w, ctx.w));
         ctx.m = free_mask(P);
