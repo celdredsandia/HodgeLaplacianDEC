@@ -254,14 +254,12 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
                 z.set_boundary_values(f.region, sdu, we.field_kind(n - k - 1));
         P->a_delta.emplace(affine_codifferential(z, n, k + 1, mat[k]));
     }
-    if (dual_cells && k < n) {
-        // The tangential trace of u on its own extended dual cells.
-        declib::Form lift = P->V0->zeros();
-        for (const auto& f : plan.faces)
-            if (f.mechanism == Mechanism::DualBoundaryCells)
-                lift.set_boundary_values(f.region, w.function(), w.field_kind());
-        P->a_du.emplace((*declib::ExteriorDerivative::create(P->V0))(lift));
-    }
+    std::vector<declib::BoundaryRegion> dual_regions;
+    for (const auto& f : plan.faces)
+        if (f.mechanism == Mechanism::DualBoundaryCells) dual_regions.push_back(f.region);
+    // The tangential trace of u on its own extended dual cells: natural data
+    // of the solution, which the solver lifts.
+    if (dual_cells && k < n) P->u_natural = NaturalData{dual_regions, w.function(), w.field_kind()};
     if (data && k > 0) {
         // tr delta u: on the (k-1)-dofs of essential regions, or on the
         // extended dual boundary cells of sigma.
@@ -278,14 +276,15 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
             P->sigma_value = SigmaValue{dw, dkind};
         }
         if (dual_cells) {
+            // Natural data of sigma (mixed); the primal formulation, without a
+            // sigma unknown, takes d of its lift as an affine part.
+            P->sigma_natural = NaturalData{dual_regions, dw, dkind};
             declib::Form lift = P->V_low->zeros();
-            for (const auto& f : plan.faces)
-                if (f.mechanism == Mechanism::DualBoundaryCells)
-                    lift.set_boundary_values(f.region, dw, dkind);
+            P->sigma_natural->apply(lift);
             P->a_dsigma.emplace((*declib::ExteriorDerivative::create(P->V_low))(lift));
         }
     }
-    if (P->a_sigma || P->a_du || P->a_delta || P->sigma_bc || P->a_dsigma) {
+    if (P->a_sigma || P->a_delta || P->sigma_bc || P->a_dsigma) {
         declib::Form a = P->V0->zeros();
         if (P->a_sigma) {
             declib::Form s = P->a_sigma->copy();
@@ -294,7 +293,6 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
         }
         if (P->sigma_bc) a.axpy(1, (*declib::ExteriorDerivative::create(P->V_low))(*P->sigma_bc));
         if (P->a_dsigma) a.axpy(1, *P->a_dsigma);
-        if (P->a_du) a.axpy(1, (*declib::codifferential(P->V_high, mat))(*P->a_du));
         if (P->a_delta) a.axpy(1, *P->a_delta);
         P->a_laplacian.emplace(std::move(a));
     }
@@ -348,9 +346,20 @@ declib::Form DiscreteProblem::codifferential_of(const declib::Form& x) const
 
 declib::Form DiscreteProblem::derivative_of(const declib::Form& x) const
 {
-    declib::Form y = (*declib::ExteriorDerivative::create(V0))(x);
-    if (a_du) y.axpy(1, *a_du);
-    return y;
+    if (!u_natural) return (*declib::ExteriorDerivative::create(V0))(x);
+    declib::Form u = x.copy();
+    u_natural->apply(u);
+    return (*declib::ExteriorDerivative::create(V0))(u);
+}
+
+void DiscreteProblem::set_natural_data(declib::Form& u) const
+{
+    if (u_natural) u_natural->apply(u);
+}
+
+void NaturalData::apply(declib::Form& f) const
+{
+    for (const auto& r : regions) f.set_boundary_values(r, function, kind);
 }
 
 } // namespace hodge

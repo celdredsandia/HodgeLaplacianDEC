@@ -40,17 +40,17 @@ declib::NullSpace harmonic_null_space(const DiscreteProblem& P)
     return declib::NullSpace::from_forms(v);
 }
 
-// W_k (f - a_dsigma - delta a_du - a_delta): the right-hand side of the u rows
-// (sigma_bc enters through the elimination of the essential sigma dofs).
-declib::Form u_rhs(const DiscreteProblem& P, bool with_sigma_part)
+// The right-hand side of the u rows: W_k (f - a_Delta) for the primal
+// formulation, W_k (f - a_delta) for the mixed one, where sigma's essential
+// values and natural data enter through the solver. The natural data of u
+// are lifted by the solver in both.
+declib::Form u_rhs(const DiscreteProblem& P, bool primal)
 {
     declib::Form r = P.source->copy();
-    if (with_sigma_part && P.a_laplacian) {
+    if (primal && P.a_laplacian) {
         r.axpy(-1, *P.a_laplacian);
-    } else {
-        if (P.a_dsigma) r.axpy(-1, *P.a_dsigma);
-        if (P.a_du) r.axpy(-1, (*declib::codifferential(P.V_high, P.materials))(*P.a_du));
-        if (P.a_delta) r.axpy(-1, *P.a_delta);
+    } else if (!primal && P.a_delta) {
+        r.axpy(-1, *P.a_delta);
     }
     check(VecPointwiseMult(r.global_vec(), r.global_vec(), P.w));
     return r;
@@ -110,6 +110,7 @@ declib::Form solve_primal(const DiscreteProblem& P, MPI_Comm comm, const std::st
     check(PCSetType(pc, P.spec.matrix_free ? PCNONE : PCGAMG));
     check(KSPSetFromOptions(ksp));
     declib::Form x = P.V->zeros();
+    P.set_natural_data(x); // tr u on the dual boundary cells: lifted by the solver
     const declib::SolveResult s = solver.solve(x);
     r.iterations = s.iterations;
     r.reason = static_cast<KSPConvergedReason>(s.reason);
@@ -127,7 +128,8 @@ declib::Form solve_mixed(const DiscreteProblem& P, MPI_Comm comm, const std::str
     const declib::MultiOpPtr A = mixed_operator(P);
     const declib::MultiSpacePtr& X = A->domain();
 
-    // Right-hand side: (-W_{k-1} a_sigma, W_k (f - a_dsigma - delta a_du - a_delta)).
+    // Right-hand side: (-W_{k-1} a_sigma, W_k (f - a_delta)); the natural data
+    // of sigma and u are lifted by the solver.
     declib::MultiForm b = A->range()->zeros();
     b[1] = u_rhs(P, false);
     if (P.a_sigma) {
@@ -175,6 +177,8 @@ declib::Form solve_mixed(const DiscreteProblem& P, MPI_Comm comm, const std::str
                                        .field_splits = {}});
     solver.set_problem(problem);
     declib::MultiForm x = X->zeros();
+    if (P.sigma_natural) P.sigma_natural->apply(x[0]); // tr delta u on sigma's dual boundary cells
+    P.set_natural_data(x[1]);                           // tr u on u's dual boundary cells
     const declib::SolveResult s = solver.solve(x);
     r.iterations = s.iterations;
     r.reason = static_cast<KSPConvergedReason>(s.reason);

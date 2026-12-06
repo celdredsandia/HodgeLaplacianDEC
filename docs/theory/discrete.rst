@@ -146,9 +146,12 @@ Boundary data
 
 An essential face carries two traces, :math:`\tr u` and :math:`\tr\delta u`;
 a natural face carries :math:`\tr\star u` and :math:`\tr\star du`. With
-nonzero data each mechanism adds a known *affine part* to the discrete
-:math:`\delta u`, :math:`du` or :math:`\Delta u`, computed once from the data
-and moved to the right-hand side:
+nonzero data each mechanism makes the discrete :math:`\delta u`, :math:`du`
+or :math:`\Delta u` affine. Data that sit on the unknowns themselves reach the
+right-hand side through ``declib::LinearSolver`` (essential values, and
+natural data set with ``Form::set_boundary_values`` on the solution, which the
+solver lifts); data on intermediate forms are a known *affine part*, computed
+once and moved to the right-hand side:
 
 Essential dofs (primal-hosted forms)
    The constrained values of :math:`u` are the de Rham projection of the
@@ -158,10 +161,14 @@ Essential dofs (primal-hosted forms)
    :math:`\delta x`.
 Dual boundary cells (dual-hosted forms)
    The data go on the extended dual boundary cells, of :math:`u` itself
-   (:math:`\tr u`) and of :math:`\sigma` (:math:`\tr\delta u`). A *lift*,
-   a form with zero owned values and the data on its boundary cells, gives
-   the affine parts :math:`a_{du} = d\,\mathrm{lift}(u)` and
-   :math:`a_{d\sigma} = d\,\mathrm{lift}(\sigma)`.
+   (:math:`\tr u`) and of :math:`\sigma` (:math:`\tr\delta u`). They are
+   natural boundary data of the solution form, and in the mixed formulation
+   of :math:`\sigma` too: the solver applies the operator to the *lift*, a
+   form with zero owned values and the data on its boundary cells, and moves
+   the result to the right-hand side (for the primal operator
+   :math:`W_k\,\delta d\,\mathrm{lift}(u)`). The primal formulation has no
+   :math:`\sigma` unknown, so :math:`a_{d\sigma} = d\,\mathrm{lift}(\sigma)`
+   stays an affine part there.
 Implicit natural (primal-hosted forms)
    :math:`\delta = \pm\star d\star` reads the extended boundary cells of
    :math:`\star u` and of :math:`\star du`. Lifts of :math:`\tr\star u` and
@@ -174,11 +181,13 @@ Natural data on a dual-hosted form become essential data on
 
 .. math::
 
-   \Delta u = d\sigma + a_{d\sigma} + \delta(du + a_{du}) + a_\delta,
+   \Delta u = d\sigma + a_{d\sigma} + \delta du + a_\delta,
 
-so the solver works with the homogeneous operator and the right-hand side
+with :math:`du` read with the natural data of :math:`u`. The primal solve
+works with the homogeneous operator, the right-hand side
 :math:`f - a_\Delta`, where
-:math:`a_\Delta = d(P a_\sigma + g_\sigma) + a_{d\sigma} + \delta a_{du} + a_\delta`.
+:math:`a_\Delta = d(P a_\sigma + g_\sigma) + a_{d\sigma} + a_\delta`, and
+the solver's lift of the data of :math:`u`.
 
 The manufactured solutions exercise all four traces. On top of a separable
 solution that satisfies the homogeneous conditions, each inhomogeneous trace
@@ -227,7 +236,10 @@ Mixed
       \begin{bmatrix} -W_{k-1} & D^T W_k \\ W_k D & D_k^T W_{k+1} D_k \end{bmatrix}
       \begin{bmatrix} \sigma \\ u \end{bmatrix}
       =
-      \begin{bmatrix} -W_{k-1} a_\sigma \\ W_k (f - a_{d\sigma} - \delta a_{du} - a_\delta) \end{bmatrix}.
+      \begin{bmatrix} -W_{k-1} a_\sigma \\ W_k (f - a_\delta) \end{bmatrix},
+
+   with the natural data of :math:`\sigma` and :math:`u` lifted by the
+   solver.
 
    It is a ``declib::MultiOperator`` on the two-component
    ``declib::MultiFormSpace`` (``sigma``, ``u``), whose components carry the

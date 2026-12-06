@@ -7,9 +7,11 @@
 
 #include <declib/operators/derived.hpp>
 #include <declib/operators/essential.hpp>
+#include <declib/operators/exterior_derivative.hpp>
 #include <declib/operators/hodge_star.hpp>
 
 #include "common.hpp"
+#include "hodge/assembly.hpp"
 
 using namespace hodge;
 
@@ -35,6 +37,14 @@ std::vector<Case> boundary_sets(int n)
     default: c.push_back({"mixed", {EN, P, NE}}); break;
     }
     return c;
+}
+
+// Max-norm difference of two forms of the same space.
+Real diff_max(const declib::Form& a, const declib::Form& b)
+{
+    declib::Form e = a.copy();
+    e.axpy(-1, b);
+    return e.norm_max();
 }
 
 PetscInt coarse_cells(int n) { return n == 3 ? 8 : 16; }
@@ -171,6 +181,58 @@ TEST(Source, ComposedOperatorMatchesDecLib)
                         MatDestroy(&A);
                         MatDestroy(&B);
                     }
+}
+
+// The natural data of a dual-hosted solution reach the right-hand side
+// through declib::LinearSolver's lift: K(lift) and the u row of the mixed
+// operator applied to (sigma_lift, u_lift) equal W_k (delta_w d lift) and
+// W_k (delta_w d lift + d sigma_lift), the affine parts written out by hand.
+TEST(Source, NaturalDataLiftMatchesTheAffineParts)
+{
+    int lifted = 0, mixed = 0;
+    for (int n = 1; n <= 3; ++n)
+        for (int k = 0; k < n; ++k)
+            for (auto o : test::orientations())
+                for (const auto& m : test::mappings()) {
+                    const auto spec = spec_for(n, k, o, m, std::vector<AxisBC>(static_cast<std::size_t>(n), EE));
+                    SCOPED_TRACE(test::label(spec));
+                    const auto Pb = DiscreteProblem::build(spec, 0, PETSC_COMM_WORLD);
+                    // Essential faces of a dual-hosted form use its dual boundary cells.
+                    if (!Pb->u_natural && !Pb->sigma_natural) continue;
+                    ++lifted;
+                    const auto d = declib::ExteriorDerivative::create(Pb->V0);
+                    declib::Form lift = Pb->V->zeros();
+                    Pb->set_natural_data(lift);
+                    declib::Form want = Pb->V0->zeros();
+                    if (Pb->V_high) want = (*declib::codifferential(Pb->V_high, Pb->materials))((*d)(lift));
+                    VecPointwiseMult(want.global_vec(), want.global_vec(), Pb->w);
+                    const Real scale = std::max<Real>(want.norm_max(), 1);
+                    for (auto op : {PrimalOperator::DecLib, PrimalOperator::Composed}) {
+                        const declib::Form got = (*primal_operator(*Pb, op))(lift);
+                        EXPECT_LT(diff_max(got, want), 1e-12 * scale) << to_string(op);
+                    }
+                    if (!Pb->V_low) continue; // k = 0 has no mixed form
+                    // Mixed: sigma carries tr delta u as natural data too.
+                    const auto A = mixed_operator(*Pb);
+                    declib::MultiForm x = A->domain()->zeros();
+                    x[1] = lift.copy();
+                    if (Pb->sigma_natural) {
+                        Pb->sigma_natural->apply(x[0]);
+                        declib::Form sl = Pb->V_low->zeros();
+                        Pb->sigma_natural->apply(sl);
+                        declib::Form ds = (*declib::ExteriorDerivative::create(Pb->V_low))(sl);
+                        VecPointwiseMult(ds.global_vec(), ds.global_vec(), Pb->w);
+                        want.axpy(1, ds);
+                        // The primal formulation keeps it as the affine part a_dsigma.
+                        ASSERT_TRUE(Pb->a_dsigma.has_value());
+                    }
+                    if (Pb->sigma_natural) ++mixed;
+                    const declib::MultiForm y = (*A)(x);
+                    EXPECT_LT(diff_max(y[1], want), 1e-12 * std::max<Real>(want.norm_max(), 1));
+                    EXPECT_LT(y[0].norm_max(), 1e-12 * scale); // W_{k-1} and D^T W_k read no boundary data
+                }
+    EXPECT_GT(lifted, 0);
+    EXPECT_GT(mixed, 0);
 }
 
 // Primal and mixed formulations give the same solution, and so do the

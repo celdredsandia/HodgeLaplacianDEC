@@ -15,7 +15,9 @@
  *   SLEPc gets the symmetric operator
  *   \f$y \mapsto W_k^{1/2} [(A + B)^{-1} (0, W_k^{1/2} y)]_u\f$ (`EPS_HEP`,
  *   largest eigenvalues \f$1/(\lambda + 1)\f$), and the infinite eigenvalues
- *   never appear.
+ *   never appear. The inner solve is a declib::LinearSolver on the
+ *   declib::LinearProblem \f$A + B\f$ (homogeneous essential conditions,
+ *   eliminated), assembled as one `MATAIJ` and factored once.
  *
  * Both are shift-and-invert about \f$-1\f$ (`STSINVERT` for primal), below
  * the spectrum (which is non-negative), so \f$A + B\f$ is nonsingular even
