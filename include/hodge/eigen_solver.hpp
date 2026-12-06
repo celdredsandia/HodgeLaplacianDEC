@@ -9,7 +9,7 @@
  *   free dofs (`EPS_GHEP`). Restricting, rather than zeroing constrained rows
  *   with a unit diagonal, adds no spurious eigenvalues.
  * - **mixed:** \f$A z = \lambda B z\f$ with \f$A\f$ the mixed matrix
- *   (assemble_mixed()) and \f$B = \mathrm{diag}(0, W_k)\f$, restricted to the
+ *   (mixed_operator() assembled as one matrix) and \f$B = \mathrm{diag}(0, W_k)\f$, restricted to the
  *   free \f$\sigma\f$- and \f$u\f$-dofs. \f$B\f$ is singular, so the pencil is
  *   shift-inverted by hand on the \f$u\f$-dofs, where \f$B\f$ is definite:
  *   SLEPc gets the symmetric operator

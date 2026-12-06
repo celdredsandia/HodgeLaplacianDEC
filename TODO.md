@@ -250,6 +250,9 @@ Done in PR "Step 2: source solver" (branch `claude/step2-source-solver`).
     and the hand-built composition, both assembled, and matrix-free
     (`shell()`), `-hodge_operator`, `-hodge_matrix_free`;
   - mixed: block system above, as `MatNest` converted to monolithic AIJ.
+  - (since DecLib's operators-and-solvers work: both are DecLib operators,
+    `declib::MultiOperator` for the mixed system, solved with
+    `declib::LinearProblem` / `declib::LinearSolver`; see Open items.)
 - [x] **Boundary conditions:** via the BC plan; all four traces with nonzero
       data (tr u and tr δu on essential faces, tr ⋆u and tr ⋆du on natural
       ones) as affine parts on the right-hand side (`DiscreteProblem`),
@@ -519,3 +522,18 @@ convergence, workflow) works through `DiscreteManifold`, `FormSpace` and
 - [x] Material (coefficient-weighted) Hodge stars in DecLib and coefficient
       Hodge Laplacian / eigenproblems here (DecLib PR #32, PR #10); open
       follow-ups are marked in `TODO-material-hodge.md`.
+- [x] Move onto DecLib's operator algebra and solvers (DecLib PRs 34 to 45):
+      primal and mixed operators from `declib::diagonal`, `transpose`,
+      products and `MultiOperator` (no hand-built `MatNest`, index sets or
+      `MatZeroRowsColumns`); source solves and the weighted harmonic-form
+      MINRES on `LinearProblem` / `LinearSolver` with `NullSpace`; the
+      essential conditions of the mixed `sigma` component are now conditions
+      of its space. The eigensolver assembles the same operators and takes
+      the free dofs from `MultiFormSpace::essential_is()`. Needs DecLib #46
+      (the Schur complement of a singular block system gets the null space).
+- [ ] Possible next steps on DecLib's solvers: natural boundary data through
+      the solver's automatic lift (`Form::set_boundary_values` on the
+      solution) instead of the hand-built affine parts of `DiscreteProblem`;
+      the inner shift-invert solve of the mixed eigenproblem on a
+      `LinearSolver` (it needs MUMPS Cholesky options on the monolithic
+      matrix, so it stays a raw `KSP` for now).

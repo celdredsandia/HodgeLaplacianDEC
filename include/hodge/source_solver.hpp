@@ -2,10 +2,12 @@
  * @file source_solver.hpp
  * @brief The Hodge Laplacian source problem with a manufactured solution.
  *
- * Builds the DiscreteProblem at each level, assembles the primal or the mixed
- * system (assembly.hpp), imposes the boundary data, attaches the harmonic
- * forms as the null space, solves with PETSc `KSP`, and measures the errors
- * against the de Rham projection of the exact solution.
+ * Builds the DiscreteProblem at each level, builds the primal or the mixed
+ * operator (assembly.hpp) with the boundary data in the right-hand side,
+ * and solves it as a declib::LinearProblem with a declib::LinearSolver,
+ * which eliminates the essential conditions of the domain spaces; the
+ * harmonic forms are the null space. Then it measures the errors against
+ * the de Rham projection of the exact solution.
  *
  * Solver defaults, all overridable from the options database:
  *
@@ -13,7 +15,8 @@
  *   matrix-free; relative tolerance \f$10^{-12}\f$;
  * - mixed (prefix `hodge_mixed_`): FGMRES with a full Schur-complement
  *   `PCFIELDSPLIT` (fields `sigma` and `u`). The \f$\sigma\f$ block is
- *   diagonal, so `selfp` gives the exact Schur complement \f$K\f$; its
+ *   diagonal, so declib::schur_complement() gives the exact Schur
+ *   complement \f$K\f$, which preconditions the Schur block; its
  *   defaults are `-hodge_mixed_fieldsplit_sigma_{ksp_type preonly,pc_type jacobi}`
  *   and `-hodge_mixed_fieldsplit_u_{ksp_type cg,pc_type gamg,ksp_rtol 1e-13}`.
  *
