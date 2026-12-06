@@ -531,9 +531,18 @@ convergence, workflow) works through `DiscreteManifold`, `FormSpace` and
       of its space. The eigensolver assembles the same operators and takes
       the free dofs from `MultiFormSpace::essential_is()`. Needs DecLib #46
       (merged: the Schur complement of a singular block system gets the null space).
-- [ ] Possible next steps on DecLib's solvers: natural boundary data through
-      the solver's automatic lift (`Form::set_boundary_values` on the
-      solution) instead of the hand-built affine parts of `DiscreteProblem`;
-      the inner shift-invert solve of the mixed eigenproblem on a
-      `LinearSolver` (it needs MUMPS Cholesky options on the monolithic
-      matrix, so it stays a raw `KSP` for now).
+- [x] Natural boundary data through the solver's automatic lift: `tr u` on
+      the dual boundary cells of a dual-hosted u is natural data of the
+      solution (`DiscreteProblem::u_natural`), and in the mixed formulation
+      `tr δu` is natural data of σ (`sigma_natural`); `LinearSolver` lifts
+      both (test `Source.NaturalDataLiftMatchesTheAffineParts`). Still
+      affine parts, because the data sit on intermediate forms rather than
+      on an unknown: `a_dsigma` in the primal formulation (no σ unknown) and
+      the implicit natural data `a_sigma`, `a_delta` of primal-hosted forms
+      (`tr ⋆u`, `tr ⋆du` on the boundary cells of `⋆u`, `⋆du`). Removing
+      those would need DecLib to carry natural data for `⋆u` on a
+      primal-hosted solution.
+- [x] Inner shift-invert solve of the mixed eigenproblem on a
+      `LinearSolver`: `A + B` as a `LinearProblem` on the mixed space with
+      homogeneous essential conditions (`mixed_operator(P, true)`),
+      monolithic `MATAIJ`, MUMPS Cholesky options under `hodge_eigen_st_`.

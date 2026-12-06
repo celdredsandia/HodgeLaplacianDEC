@@ -20,21 +20,26 @@
  *   the essential regions, where the projection \f$P\f$ removes
  *   \f$\delta x\f$.
  * - **Dual boundary cells:** a dual-hosted form's tangential trace sits on
- *   its extended dual boundary cells. A lift (zero owned values, data on the
- *   boundary cells) gives the affine part \f$d\,\mathrm{lift}\f$ of
- *   \f$du\f$; a lift of \f$\mathrm{tr}\,\delta u\f$ on the boundary
- *   cells of \f$\sigma\f$ gives the affine part \f$a_{d\sigma}\f$ of
- *   \f$d\sigma\f$.
+ *   its extended dual boundary cells, as natural boundary data of the form
+ *   itself (declib::Form::set_boundary_values()). The solution carries
+ *   \f$\mathrm{tr}\,u\f$ (u_natural) and, in the mixed formulation,
+ *   \f$\sigma\f$ carries \f$\mathrm{tr}\,\delta u\f$ (sigma_natural);
+ *   declib::LinearSolver lifts them, moving \f$A(\mathrm{lift})\f$ to the
+ *   right-hand side. The primal formulation has no \f$\sigma\f$ unknown, so
+ *   there \f$\mathrm{tr}\,\delta u\f$ stays an affine part
+ *   \f$a_{d\sigma}\f$ of \f$d\sigma\f$ (\f$d\f$ of a lift).
  * - **Implicit natural:** for a primal-hosted form, \f$\delta = \pm\star d
  *   \star\f$ reads the boundary cells of \f$\star u\f$ and \f$\star du\f$.
  *   Lifts of \f$\mathrm{tr}\star u\f$ and \f$\mathrm{tr}\star du\f$ on those
  *   spaces give the affine parts of \f$\delta u\f$ and of \f$\delta(du)\f$.
  *
- * With \f$\sigma = P(\delta u + a_\sigma) + g_\sigma\f$ and \f$du + a_{du}\f$,
- * the discrete equation is
- * \f$\Delta u = d\sigma + a_{d\sigma} + \delta(du + a_{du}) + a_{\delta}\f$,
- * so the right-hand side is \f$f - a_\Delta\f$ with
- * \f$a_\Delta = d (P a_\sigma + g_\sigma) + a_{d\sigma} + \delta a_{du} + a_\delta\f$.
+ * With \f$\sigma = P(\delta u + a_\sigma) + g_\sigma\f$ and \f$du\f$ read
+ * with the natural data of \f$u\f$, the discrete equation is
+ * \f$\Delta u = d\sigma + a_{d\sigma} + \delta du + a_{\delta}\f$, so the
+ * primal right-hand side is \f$f - a_\Delta\f$ with
+ * \f$a_\Delta = d (P a_\sigma + g_\sigma) + a_{d\sigma} + a_\delta\f$; the
+ * solver adds the part \f$\delta d\,\mathrm{lift}\f$ that the natural data
+ * of \f$u\f$ give.
  */
 #pragma once
 
@@ -94,6 +99,16 @@ namespace hodge {
  */
 [[nodiscard]] std::vector<unsigned> harmonic_masks(const std::vector<AxisBC>& boundary, int k);
 
+/// @brief Natural boundary data: a function given on the extended dual boundary cells of some regions.
+struct NaturalData {
+    std::vector<declib::BoundaryRegion> regions; ///< Where the data are given.
+    declib::FormFunction function;               ///< The data, read like the argument of from_function().
+    declib::FieldKind kind;                      ///< How function is read.
+
+    /// @brief Set the data as the boundary values of @p f (declib::Form::set_boundary_values()) on every region.
+    void apply(declib::Form& f) const;
+};
+
 /// @brief Everything both formulations need at one level.
 struct DiscreteProblem {
     ProblemSpec spec;                               ///< The problem.
@@ -123,10 +138,11 @@ struct DiscreteProblem {
         declib::FieldKind kind;        ///< How function is read.
     };
     std::optional<SigmaValue> sigma_value;          ///< See SigmaValue; empty for homogeneous conditions.
-    std::optional<declib::Form> a_dsigma;           ///< Affine part of \f$d\sigma\f$: \f$d\f$ of \f$\mathrm{tr}\,\delta u\f$ on the dual boundary cells of \f$\sigma\f$.
-    std::optional<declib::Form> a_du;               ///< Affine part of \f$du\f$ (data on dual boundary cells).
+    std::optional<NaturalData> u_natural;           ///< \f$\mathrm{tr}\,u\f$ on the dual boundary cells of a dual-hosted u (\f$k < n\f$): the solution's natural data.
+    std::optional<NaturalData> sigma_natural;       ///< \f$\mathrm{tr}\,\delta u\f$ on the dual boundary cells of \f$\sigma\f$: its natural data in the mixed solve.
+    std::optional<declib::Form> a_dsigma;           ///< Primal only: \f$d\f$ of a lift of sigma_natural, the affine part of \f$d\sigma\f$.
     std::optional<declib::Form> a_delta;            ///< Affine part of \f$\delta(du)\f$ (natural data on primal-hosted forms).
-    std::optional<declib::Form> a_laplacian;        ///< \f$a_\Delta = d (P a_\sigma + g_\sigma) + a_{d\sigma} + \delta a_{du} + a_\delta\f$, in V.
+    std::optional<declib::Form> a_laplacian;        ///< \f$a_\Delta = d (P a_\sigma + g_\sigma) + a_{d\sigma} + a_\delta\f$, in V (primal; u_natural is lifted by the solver).
     std::vector<declib::Form> harmonic;             ///< Discrete harmonic forms, orthonormal in the (weighted) inner product.
 
     /// @brief The exact solved form with the weights: \f$\delta_w\f$, \f$L_w\f$ and the natural data.
@@ -173,8 +189,11 @@ struct DiscreteProblem {
     /// @brief \f$P(\delta x + a_\sigma) + g_\sigma\f$, the discrete \f$\delta u\f$ of a solution @p x (needs \f$k \ge 1\f$).
     [[nodiscard]] declib::Form codifferential_of(const declib::Form& x) const;
 
-    /// @brief \f$dx + a_{du}\f$, the discrete \f$du\f$ of a solution @p x (needs \f$k < n\f$).
+    /// @brief \f$dx\f$ with the natural data of u, the discrete \f$du\f$ of a solution @p x (needs \f$k < n\f$).
     [[nodiscard]] declib::Form derivative_of(const declib::Form& x) const;
+
+    /// @brief Give @p u the natural boundary data of the solution (u_natural); no-op without any.
+    void set_natural_data(declib::Form& u) const;
 };
 
 } // namespace hodge

@@ -60,11 +60,15 @@ namespace hodge {
  * Both carry essential conditions on the essential regions: \f$u\f$ the
  * exact solution (as `P.V`), \f$\sigma\f$ the trace \f$\mathrm{tr}\,\delta u\f$
  * (homogeneous when the problem has no boundary data). Needs \f$k \ge 1\f$.
+ *
+ * @param P The problem.
+ * @param homogeneous Give both components homogeneous conditions on the
+ *        same regions instead (for the eigenproblem).
  */
-[[nodiscard]] declib::MultiSpacePtr mixed_space(const DiscreteProblem& P);
+[[nodiscard]] declib::MultiSpacePtr mixed_space(const DiscreteProblem& P, bool homogeneous = false);
 
-/// @brief The mixed block operator of @p P on mixed_space() (needs \f$k \ge 1\f$).
-[[nodiscard]] declib::MultiOpPtr mixed_operator(const DiscreteProblem& P);
+/// @brief The mixed block operator of @p P on mixed_space(P, homogeneous) (needs \f$k \ge 1\f$).
+[[nodiscard]] declib::MultiOpPtr mixed_operator(const DiscreteProblem& P, bool homogeneous = false);
 
 /// @brief The diagonal operator \f$W\f$ on @p space with diagonal @p w (copied).
 [[nodiscard]] declib::OpPtr weight_operator(const declib::SpacePtr& space, Vec w, Real scale = 1);

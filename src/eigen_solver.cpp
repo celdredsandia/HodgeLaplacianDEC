@@ -5,6 +5,7 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -14,7 +15,9 @@
 #include <slepceps.h>
 #endif
 
+#include <declib/forms/multi_form.hpp>
 #include <declib/operators/proxy.hpp>
+#include <declib/solvers/linear_solver.hpp>
 
 #include "hodge/assembly.hpp"
 #include "hodge/discrete_problem.hpp"
@@ -129,6 +132,7 @@ struct Operators {
     IS is_u = nullptr;            // mixed only: u rows of the monolithic numbering
     Vec full = nullptr;           // work vector in the full numbering
     bool mixed = false;
+    declib::MultiOpPtr M;         // mixed only: the operator, homogeneous essential conditions
     ~Operators()
     {
         MatDestroy(&A);
@@ -167,7 +171,8 @@ void build_operators(const DiscreteProblem& P, Operators& op)
         check(VecDuplicate(P.w, &op.full));
         return;
     }
-    const declib::MultiOpPtr M = mixed_operator(P);
+    op.M = mixed_operator(P, true);
+    const declib::MultiOpPtr& M = op.M;
     Mat A = M->assemble(MATAIJ); // monolithic, in the layout of the mixed space
     op.is_u = M->domain()->global_is(1);
     Vec b;
@@ -206,20 +211,18 @@ declib::Form u_part(const DiscreteProblem& P, Operators& op, Vec x)
 // on vectors without a u part (SLEPc then reports an indefinite inner
 // product), which happens on small 3D grids with many repeated eigenvalues.
 struct MixedInverse {
-    KSP ksp = nullptr; // A + B, factored once
-    Mat shifted = nullptr;
-    IS is_u = nullptr; // u rows of the restricted numbering
-    Vec wh = nullptr;  // W^{1/2} on the u rows
-    Vec rhs = nullptr, sol = nullptr, yu = nullptr;
+    std::unique_ptr<declib::LinearSolver> solver; // A + B, factored once
+    std::optional<declib::MultiForm> rhs, sol;
+    IS is_u = nullptr;   // u rows of the restricted numbering (where B is nonzero)
+    IS u_free = nullptr; // the same dofs in the monolithic numbering of the mixed space
+    Vec wh = nullptr;    // W^{1/2} on the u rows
+    Vec yu = nullptr;
     Mat S = nullptr; // the shell operator
     ~MixedInverse()
     {
-        KSPDestroy(&ksp);
-        MatDestroy(&shifted);
         ISDestroy(&is_u);
+        ISDestroy(&u_free);
         VecDestroy(&wh);
-        VecDestroy(&rhs);
-        VecDestroy(&sol);
         VecDestroy(&yu);
         MatDestroy(&S);
     }
@@ -230,40 +233,56 @@ struct MixedInverse {
         PetscFunctionBeginUser;
         PetscCall(MatShellGetContext(S, &m));
         PetscCall(VecPointwiseMult(m->yu, m->wh, y));
-        PetscCall(VecSet(m->rhs, 0));
-        PetscCall(VecISCopy(m->rhs, m->is_u, SCATTER_FORWARD, m->yu));
-        PetscCall(KSPSolve(m->ksp, m->rhs, m->sol));
-        PetscCall(VecISCopy(m->sol, m->is_u, SCATTER_REVERSE, z));
+        m->rhs->fill(0);
+        PetscCall(VecISCopy(m->rhs->global_vec(), m->u_free, SCATTER_FORWARD, m->yu));
+        try {
+            m->solver->solve(*m->rhs, *m->sol);
+        } catch (const std::exception& e) {
+            SETERRQ(PetscObjectComm(reinterpret_cast<PetscObject>(S)), PETSC_ERR_LIB, "%s", e.what());
+        }
+        PetscCall(VecISCopy(m->sol->global_vec(), m->u_free, SCATTER_REVERSE, z));
         PetscCall(VecPointwiseMult(z, m->wh, z));
         PetscFunctionReturn(PETSC_SUCCESS);
     }
 
-    MixedInverse(Mat A, Mat B, const char* prefix)
+    // The shift-and-invert of the pencil of @p op (built by build_operators()
+    // for @p P). A + B on the mixed space is a declib::LinearProblem; its
+    // declib::LinearSolver eliminates the (homogeneous) essential dofs, so
+    // on the free dofs it solves the restricted system, and takes the ST
+    // options under @p prefix (MUMPS Cholesky on the monolithic matrix).
+    MixedInverse(const DiscreteProblem& P, const Operators& op, const std::string& prefix)
     {
-        MPI_Comm comm;
-        check(PetscObjectGetComm(reinterpret_cast<PetscObject>(A), &comm));
+        const declib::MultiOpPtr& A = op.M;
+        const declib::MultiSpacePtr& X = A->domain();
+        const MPI_Comm comm = X->comm();
+        const declib::MultiOpPtr B = declib::MultiOperator::create(
+            {{nullptr, nullptr}, {nullptr, weight_operator(X->component(1), P.w)}}, X, A->range());
+        rhs.emplace(A->range()->zeros());
+        sol.emplace(X->zeros());
+        auto problem = declib::LinearProblem::create(A + B, *rhs);
+        solver = std::make_unique<declib::LinearSolver>(comm, declib::LinearSolverOptions{
+                                                                  .prefix = prefix,
+                                                                  .strategy = declib::SolverStrategy::Krylov,
+                                                                  .mat_type = MATAIJ, // monolithic, for MUMPS
+                                                                  .field_splits = {}});
+        solver->set_problem(problem);
+        // The free u-dofs: in the restricted numbering, where B is nonzero;
+        // in the monolithic one, the u rows that are free.
         Vec d;
-        check(MatCreateVecs(B, &d, nullptr));
-        check(MatGetDiagonal(B, d));
+        check(MatCreateVecs(op.B, &d, nullptr));
+        check(MatGetDiagonal(op.B, d));
         is_u = indices_of(d);
-        check(VecGetSubVector(d, is_u, &yu));
-        Vec t;
-        check(VecDuplicate(yu, &t));
-        check(VecCopy(yu, t));
-        check(VecRestoreSubVector(d, is_u, &yu));
-        yu = nullptr;
-        check(VecSqrtAbs(t));
-        wh = t;
-        check(VecDuplicate(wh, &yu));
         check(VecDestroy(&d));
-        check(MatDuplicate(A, MAT_COPY_VALUES, &shifted));
-        check(MatAXPY(shifted, 1.0, B, DIFFERENT_NONZERO_PATTERN));
-        check(MatCreateVecs(A, &rhs, &sol));
-        check(KSPCreate(comm, &ksp));
-        check(KSPSetOptionsPrefix(ksp, prefix));
-        check(KSPSetOperators(ksp, shifted, shifted));
-        check(KSPSetFromOptions(ksp));
-        check(KSPSetUp(ksp));
+        check(ISIntersect(op.is_u, op.free, &u_free));
+        declib::MultiForm wfull = X->zeros();
+        check(VecCopy(P.w, wfull[1].global_vec()));
+        Vec t;
+        check(VecGetSubVector(wfull.global_vec(), u_free, &t));
+        check(VecDuplicate(t, &wh));
+        check(VecCopy(t, wh));
+        check(VecRestoreSubVector(wfull.global_vec(), u_free, &t));
+        check(VecSqrtAbs(wh));
+        check(VecDuplicate(wh, &yu));
         PetscInt n, N;
         check(VecGetLocalSize(wh, &n));
         check(VecGetSize(wh, &N));
@@ -366,7 +385,7 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
     std::unique_ptr<MixedInverse> inv;
     PetscInt nmax = r.dofs; // size of the eigenproblem SLEPc sees
     if (op.mixed) {
-        inv = std::make_unique<MixedInverse>(op.A, op.B, (pre + "st_").c_str());
+        inv = std::make_unique<MixedInverse>(*P, op, pre + "st_");
         check(MatGetSize(inv->S, &nmax, nullptr));
     }
     // An eigensolver for nev pairs, and the eigenvalue of the pencil for one

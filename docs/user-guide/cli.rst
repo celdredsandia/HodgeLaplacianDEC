@@ -162,7 +162,9 @@ Krylov-Schur with shift-and-invert about :math:`-1`, a direct :math:`LDL^T`
 factorization of the shifted matrix by MUMPS with a tiny pivoting threshold,
 and tolerance :math:`10^{-11}`. The factorization takes the prefix
 ``hodge_eigen_st_`` in both formulations (the mixed problem is
-shift-inverted by hand, so ``-hodge_eigen_st_type`` applies to primal only):
+shift-inverted by hand on its :math:`u`-dofs, with DecLib's ``LinearSolver``
+factoring the monolithic :math:`A + B` under that prefix, so
+``-hodge_eigen_st_type`` applies to primal only):
 
 .. code-block:: text
 
