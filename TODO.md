@@ -530,7 +530,7 @@ convergence, workflow) works through `DiscreteManifold`, `FormSpace` and
       essential conditions of the mixed `sigma` component are now conditions
       of its space. The eigensolver assembles the same operators and takes
       the free dofs from `MultiFormSpace::essential_is()`. Needs DecLib #46
-      (the Schur complement of a singular block system gets the null space).
+      (merged: the Schur complement of a singular block system gets the null space).
 - [ ] Possible next steps on DecLib's solvers: natural boundary data through
       the solver's automatic lift (`Form::set_boundary_values` on the
       solution) instead of the hand-built affine parts of `DiscreteProblem`;

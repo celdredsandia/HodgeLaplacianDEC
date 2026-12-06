@@ -25,8 +25,7 @@ jobs:
       OMP_PROC_BIND: "false"
       # DecLib branch, tag or commit to build against (its python/ folder
       # also provides declib.post for the hodge-flow field tests).
-      # Pinned to the DecLib Schur null-space branch (DecLib PR #46) until it merges; then back to main.
-      HODGE_DECLIB_GIT_TAG: claude/project-thread-5o9s36
+      HODGE_DECLIB_GIT_TAG: main
     steps:
       - uses: actions/checkout@v4
 
