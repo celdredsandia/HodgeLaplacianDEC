@@ -5,7 +5,9 @@
 #include <stdexcept>
 #include <string>
 
+#include <declib/operators/composed.hpp>
 #include <declib/operators/derived.hpp>
+#include <declib/operators/essential.hpp>
 #include <declib/operators/exterior_derivative.hpp>
 #include <declib/operators/hodge_star.hpp>
 #include <declib/operators/pairing.hpp>
@@ -24,9 +26,6 @@ void check(PetscErrorCode ierr)
     if (ierr) throw std::runtime_error("PETSc error " + std::to_string(static_cast<int>(ierr)));
 }
 
-// The sign in delta = c star d star on k-forms in n dimensions.
-Real codifferential_sign(int n, int k) { return ((n * (k + 1) + 1) % 2 == 0) ? 1 : -1; }
-
 // A constant form dx^A (component A equal to 1).
 ManufacturedForm constant_form(int n, unsigned mask)
 {
@@ -35,20 +34,6 @@ ManufacturedForm constant_form(int n, unsigned mask)
     t.phase = {std::numbers::pi / 2, std::numbers::pi / 2, std::numbers::pi / 2};
     c.add(component_index(n, mask), t);
     return c;
-}
-
-// The affine part of c star d star on a form whose star has natural data:
-// z holds the data on its boundary cells and zero owned values.
-// With weights, the outer star is the material star of 1/w_{k-1} (lower).
-declib::Form affine_codifferential(const declib::Form& z, int n, int k, const declib::MaterialPtr& lower)
-{
-    const auto d = declib::ExteriorDerivative::create(z.space_ptr());
-    const auto s = declib::HodgeStar::create(d->range(), declib::HodgeScheme::Diagonal,
-                                             lower ? lower->reciprocal() : nullptr);
-    declib::Form dz = (*d)(z);
-    declib::Form r = (*s)(dz);
-    check(VecScale(r.global_vec(), codifferential_sign(n, k)));
-    return r;
 }
 
 } // namespace
@@ -195,15 +180,71 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
     if (plan.hodge_dual)
         for (auto& b : P->solve_boundary) b = AxisBC{hodge_dual(b.low), hodge_dual(b.high)};
 
-    // Spaces. Essential conditions carry the exact solution as their value.
+    // Non-smooth weights (layers, box, checkpoint) have no manufactured
+    // forcing or weighted boundary data: such problems are eigen problems,
+    // whose data are homogeneous, so the traces of delta u, *u and *du stay
+    // zero.
+    const bool data = P->weights->smooth();
+
+    // Spaces. The conditions carry the four traces of the exact solution:
+    // tr u and tr delta_w u on essential faces, tr *_w u and tr *_w du on
+    // natural faces of a primal-hosted form; a dual-hosted form takes tr u
+    // and tr delta_w u as natural conditions (data on its dual boundary
+    // cells). declib::hodge_laplacian() of an expression reads them.
     P->V0 = M.space(plan.solve_type);
-    std::vector<declib::EssentialCondition> conditions;
-    for (const auto& f : plan.faces)
-        if (f.mechanism == Mechanism::EssentialDofs)
-            conditions.push_back(declib::EssentialCondition{f.region, w.function(), w.field_kind(), nullptr});
-    P->V = conditions.empty() ? P->V0 : P->V0->with_essential(conditions);
     const auto o = plan.solve_type.orientation;
-    if (k > 0) P->V_low = M.space(k - 1, o);
+    std::vector<declib::EssentialCondition> conditions;
+    std::vector<declib::NaturalCondition> natural;
+    for (const auto& f : plan.faces) {
+        if (f.mechanism == Mechanism::EssentialDofs) {
+            declib::EssentialCondition c;
+            c.region = f.region;
+            c.value = w.function();
+            c.kind = w.field_kind();
+            if (data && k > 0) c.codifferential_value = we.codifferential(), c.codifferential_kind = we.field_kind(k - 1);
+            conditions.push_back(std::move(c));
+        } else if (f.mechanism == Mechanism::ImplicitNatural) {
+            declib::NaturalCondition c;
+            c.region = f.region;
+            if (data && k > 0) c.star_value = we.star(), c.star_kind = we.field_kind(n - k);
+            if (data && k < n) c.star_derivative_value = we.star_d(), c.star_derivative_kind = we.field_kind(n - k - 1);
+            natural.push_back(std::move(c));
+        } else if (f.mechanism == Mechanism::DualBoundaryCells) {
+            declib::NaturalCondition c;
+            c.region = f.region;
+            if (k < n) c.value = w.function(), c.kind = w.field_kind();
+            if (data && k > 0) c.codifferential_value = we.codifferential(), c.codifferential_kind = we.field_kind(k - 1);
+            natural.push_back(std::move(c));
+        }
+    }
+    P->V = P->V0;
+    if (!conditions.empty()) P->V = P->V->with_essential(conditions);
+    if (!natural.empty()) P->V = P->V->with_natural(natural);
+    if (k > 0) {
+        P->V_low = M.space(k - 1, o);
+        // sigma = delta_w u carries tr delta_w u: as essential values on the
+        // essential faces, as natural data of a dual-hosted sigma.
+        std::vector<declib::EssentialCondition> se;
+        std::vector<declib::NaturalCondition> sn;
+        for (const auto& c : P->V->essential_conditions()) {
+            declib::EssentialCondition e;
+            e.region = c.region;
+            e.value = c.codifferential_value;
+            e.kind = c.codifferential_kind;
+            se.push_back(std::move(e));
+        }
+        if (P->V_low->cells().complex == declib::Complex::Dual)
+            for (const auto& c : P->V->natural_conditions()) {
+                declib::NaturalCondition d;
+                d.region = c.region;
+                d.value = c.codifferential_value;
+                d.kind = c.codifferential_kind;
+                sn.push_back(std::move(d));
+            }
+        P->V_sigma = P->V_low;
+        if (!se.empty()) P->V_sigma = P->V_sigma->with_essential(se);
+        if (!sn.empty()) P->V_sigma = P->V_sigma->with_natural(sn);
+    }
     if (k < n) P->V_high = M.space(k + 1, o);
 
     P->w = inner_product_weights(*P->V0, mat[k]);
@@ -221,81 +262,8 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
     }
     if (P->V_high) P->w_high = inner_product_weights(*P->V_high, mat[k + 1]);
 
-    // Non-smooth weights (layers, box, checkpoint) have no manufactured
-    // forcing or weighted boundary data: such problems are eigen problems,
-    // whose data are homogeneous, so those parts stay zero.
-    const bool data = P->weights->smooth();
     P->source.emplace(data ? P->V0->from_function(we.laplacian(), w.field_kind()) : P->V0->zeros());
     P->solution.emplace(P->V0->from_function(w.function(), w.field_kind()));
-
-    // Boundary data that the operators read from boundary cells.
-    bool implicit_natural = false, dual_cells = false;
-    for (const auto& f : plan.faces) {
-        implicit_natural = implicit_natural || f.mechanism == Mechanism::ImplicitNatural;
-        dual_cells = dual_cells || f.mechanism == Mechanism::DualBoundaryCells;
-    }
-    if (data && implicit_natural && k > 0) {
-        // tr *(w_k u) on the boundary cells of *_w u.
-        const auto star = declib::HodgeStar::create(P->V0);
-        const auto su = we.star();
-        declib::Form z = star->range()->zeros();
-        for (const auto& f : plan.faces)
-            if (f.mechanism == Mechanism::ImplicitNatural)
-                z.set_boundary_values(f.region, su, we.field_kind(n - k));
-        P->a_sigma.emplace(affine_codifferential(z, n, k, mat[k - 1]));
-    }
-    if (data && implicit_natural && k < n) {
-        // tr *(w_{k+1} du) on the boundary cells of *_w du.
-        const auto star = declib::HodgeStar::create(P->V_high);
-        const auto sdu = we.star_d();
-        declib::Form z = star->range()->zeros();
-        for (const auto& f : plan.faces)
-            if (f.mechanism == Mechanism::ImplicitNatural)
-                z.set_boundary_values(f.region, sdu, we.field_kind(n - k - 1));
-        P->a_delta.emplace(affine_codifferential(z, n, k + 1, mat[k]));
-    }
-    std::vector<declib::BoundaryRegion> dual_regions;
-    for (const auto& f : plan.faces)
-        if (f.mechanism == Mechanism::DualBoundaryCells) dual_regions.push_back(f.region);
-    // The tangential trace of u on its own extended dual cells: natural data
-    // of the solution, which the solver lifts.
-    if (dual_cells && k < n) P->u_natural = NaturalData{dual_regions, w.function(), w.field_kind()};
-    if (data && k > 0) {
-        // tr delta u: on the (k-1)-dofs of essential regions, or on the
-        // extended dual boundary cells of sigma.
-        const auto dw = we.codifferential();
-        const auto dkind = we.field_kind(k - 1);
-        if (!conditions.empty()) {
-            declib::Form g = P->V_low->from_function(dw, dkind);
-            Vec t;
-            check(VecDuplicate(P->p_low, &t));
-            check(VecPointwiseMult(t, P->p_low, g.global_vec()));
-            check(VecAXPY(g.global_vec(), -1, t)); // (1 - P) g
-            check(VecDestroy(&t));
-            P->sigma_bc.emplace(std::move(g));
-            P->sigma_value = SigmaValue{dw, dkind};
-        }
-        if (dual_cells) {
-            // Natural data of sigma (mixed); the primal formulation, without a
-            // sigma unknown, takes d of its lift as an affine part.
-            P->sigma_natural = NaturalData{dual_regions, dw, dkind};
-            declib::Form lift = P->V_low->zeros();
-            P->sigma_natural->apply(lift);
-            P->a_dsigma.emplace((*declib::ExteriorDerivative::create(P->V_low))(lift));
-        }
-    }
-    if (P->a_sigma || P->a_delta || P->sigma_bc || P->a_dsigma) {
-        declib::Form a = P->V0->zeros();
-        if (P->a_sigma) {
-            declib::Form s = P->a_sigma->copy();
-            check(VecPointwiseMult(s.global_vec(), s.global_vec(), P->p_low));
-            a.axpy(1, (*declib::ExteriorDerivative::create(P->V_low))(s));
-        }
-        if (P->sigma_bc) a.axpy(1, (*declib::ExteriorDerivative::create(P->V_low))(*P->sigma_bc));
-        if (P->a_dsigma) a.axpy(1, *P->a_dsigma);
-        if (P->a_delta) a.axpy(1, *P->a_delta);
-        P->a_laplacian.emplace(std::move(a));
-    }
 
     // Harmonic forms: constant forms dx^A, already orthogonal without a
     // variable mass weight; otherwise corrected to weighted harmonic forms.
@@ -337,29 +305,19 @@ void DiscreteProblem::fix_harmonic_part(declib::Form& x) const
 
 declib::Form DiscreteProblem::codifferential_of(const declib::Form& x) const
 {
-    declib::Form s = (*declib::codifferential(V0, materials))(x);
-    if (a_sigma) s.axpy(1, *a_sigma);
+    const auto u = declib::Expr::argument(V, "u");
+    const auto t = declib::hodge_laplacian_terms(u, materials);
+    declib::Form s = (*declib::ComposedOperator::create(t.codifferential, {u}, "delta_w u"))(x);
     check(VecPointwiseMult(s.global_vec(), s.global_vec(), p_low));
-    if (sigma_bc) s.axpy(1, *sigma_bc);
+    declib::set_essential_values(*V_sigma, s); // tr delta_w u on the essential faces
     return s;
 }
 
 declib::Form DiscreteProblem::derivative_of(const declib::Form& x) const
 {
-    if (!u_natural) return (*declib::ExteriorDerivative::create(V0))(x);
     declib::Form u = x.copy();
-    u_natural->apply(u);
+    declib::set_natural_values(*V, u); // tr u of a dual-hosted form
     return (*declib::ExteriorDerivative::create(V0))(u);
-}
-
-void DiscreteProblem::set_natural_data(declib::Form& u) const
-{
-    if (u_natural) u_natural->apply(u);
-}
-
-void NaturalData::apply(declib::Form& f) const
-{
-    for (const auto& r : regions) f.set_boundary_values(r, function, kind);
 }
 
 } // namespace hodge

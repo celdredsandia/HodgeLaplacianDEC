@@ -145,49 +145,50 @@ Boundary data
 -------------
 
 An essential face carries two traces, :math:`\tr u` and :math:`\tr\delta u`;
-a natural face carries :math:`\tr\star u` and :math:`\tr\star du`. With
-nonzero data each mechanism makes the discrete :math:`\delta u`, :math:`du`
-or :math:`\Delta u` affine. Data that sit on the unknowns themselves reach the
-right-hand side through ``declib::LinearSolver`` (essential values, and
-natural data set with ``Form::set_boundary_values`` on the solution, which the
-solver lifts); data on intermediate forms are a known *affine part*, computed
-once and moved to the right-hand side:
+a natural face carries :math:`\tr\star u` and :math:`\tr\star du`. All four
+are declared on the solution space, as DecLib boundary conditions, and none
+is assembled by hand. In DecLib's vocabulary, data on primal-hosted dofs are
+*essential* (``declib::EssentialCondition``, ``FormSpace::with_essential``)
+and data on the extended dual boundary cells are *natural*
+(``declib::NaturalCondition``, ``FormSpace::with_natural``):
 
 Essential dofs (primal-hosted forms)
-   The constrained values of :math:`u` are the de Rham projection of the
-   exact solution, written by ``apply_essential``. :math:`\sigma = \delta u`
-   is fixed to the projection :math:`g_\sigma` of :math:`\tr\delta u` on the
-   :math:`(k-1)`-dofs of the essential regions, where :math:`P_{k-1}` removes
-   :math:`\delta x`.
+   ``value`` is :math:`\tr u`: the constrained values of :math:`u` are the
+   de Rham projection of the exact solution. ``codifferential_value`` is
+   :math:`\tr\delta u`: :math:`\sigma = \delta u` is fixed to its projection
+   :math:`g_\sigma` on the :math:`(k-1)`-dofs of the essential regions, where
+   :math:`P_{k-1}` removes :math:`\delta x`.
 Dual boundary cells (dual-hosted forms)
-   The data go on the extended dual boundary cells, of :math:`u` itself
-   (:math:`\tr u`) and of :math:`\sigma` (:math:`\tr\delta u`). They are
-   natural boundary data of the solution form, and in the mixed formulation
-   of :math:`\sigma` too: the solver applies the operator to the *lift*, a
-   form with zero owned values and the data on its boundary cells, and moves
-   the result to the right-hand side (for the primal operator
-   :math:`W_k\,\delta d\,\mathrm{lift}(u)`). The primal formulation has no
-   :math:`\sigma` unknown, so :math:`a_{d\sigma} = d\,\mathrm{lift}(\sigma)`
-   stays an affine part there.
+   ``value`` is :math:`\tr u` and ``codifferential_value`` is
+   :math:`\tr\delta_w u`, written on the extended dual boundary cells of
+   :math:`u` and of :math:`\sigma`.
 Implicit natural (primal-hosted forms)
    :math:`\delta = \pm\star d\star` reads the extended boundary cells of
-   :math:`\star u` and of :math:`\star du`. Lifts of :math:`\tr\star u` and
-   :math:`\tr\star du` there give the affine parts :math:`a_\sigma` of
-   :math:`\delta u` and :math:`a_\delta` of :math:`\delta(du)`.
+   :math:`\star u` and of :math:`\star du`. ``star_value`` is
+   :math:`\tr\star_w u` and ``star_derivative_value`` is
+   :math:`\tr\star_w du`, the weighted fluxes when the Hodge star carries a
+   material.
 
 Natural data on a dual-hosted form become essential data on
-:math:`v = \star u`. With
-:math:`\sigma = P(\delta u + a_\sigma) + g_\sigma`, the discrete equation is
+:math:`v = \star u`. ``declib::hodge_laplacian`` applied to the solution
+expression gives each intermediate form its data: with
+:math:`\sigma = P\,\delta_w u + g_\sigma`, it is the affine operator
 
 .. math::
 
-   \Delta u = d\sigma + a_{d\sigma} + \delta du + a_\delta,
+   L u = d\sigma + \delta_w du,
 
-with :math:`du` read with the natural data of :math:`u`. The primal solve
-works with the homogeneous operator, the right-hand side
-:math:`f - a_\Delta`, where
-:math:`a_\Delta = d(P a_\sigma + g_\sigma) + a_{d\sigma} + a_\delta`, and
-the solver's lift of the data of :math:`u`.
+where each term reads the declared data of its own form. Its linear part is
+the relative Hodge Laplacian of the space, and its constant part is
+:math:`d` and :math:`\delta` of the lifts of the data. ``declib::LinearProblem``
+moves the constant part to the right-hand side, and ``declib::LinearSolver``
+writes the essential values and the dual-boundary :math:`\tr u` into the
+solution. The mixed formulation uses the same declarations: the space of
+:math:`\sigma` carries :math:`\tr\delta u` (essential on primal-hosted
+:math:`\sigma`, natural on dual-hosted :math:`\sigma`), and its rows are the
+affine terms ``hodge_laplacian_terms`` returns. The test
+``Source.DeclaredTracesMatchTheHandBuiltAffineParts`` checks both against the
+affine parts this project used to assemble by hand.
 
 The manufactured solutions exercise all four traces. On top of a separable
 solution that satisfies the homogeneous conditions, each inhomogeneous trace
@@ -217,16 +218,21 @@ Primal
    .. math::
 
       K = W_k D P W_{k-1}^{-1} P D^T W_k + D_k^T W_{k+1} D_k,
-      \qquad K u = W_k (f - a_\Delta).
+      \qquad K u = W_k (f - a_\Delta),
+
+   where :math:`a_\Delta` is the constant part of the affine Laplacian
+   above (zero for homogeneous data).
 
    ``-hodge_operator declib`` is :math:`W_k` (``declib::diagonal``) times
-   ``declib::hodge_laplacian``; ``composed`` builds :math:`K` from
+   ``declib::hodge_laplacian`` of the solution expression, whose constant
+   part is :math:`W_k a_\Delta`; ``composed`` builds :math:`K` from
    :math:`D`, :math:`D_k` and the weights with DecLib's operator algebra
    (``declib::transpose`` and products); ``-hodge_matrix_free`` applies the
    operator without assembling it. A ``declib::LinearProblem`` holds
    :math:`K`, the right-hand side and the harmonic forms as null space, and a
    ``declib::LinearSolver`` imposes the essential conditions of the solved
-   space by elimination, which keeps :math:`K` symmetric.
+   space by elimination, which keeps :math:`K` symmetric. With the
+   ``composed`` operator the constant is taken from the ``declib`` one.
 Mixed
    With :math:`\sigma = \delta u` as a second unknown, the system is
    symmetric indefinite:
@@ -238,13 +244,16 @@ Mixed
       =
       \begin{bmatrix} -W_{k-1} a_\sigma \\ W_k (f - a_\delta) \end{bmatrix},
 
-   with the natural data of :math:`\sigma` and :math:`u` lifted by the
-   solver.
+   where :math:`a_\sigma` and :math:`a_\delta` are the constant parts of
+   the affine terms :math:`\delta_w u` and :math:`\delta_w du` of
+   ``declib::hodge_laplacian_terms``, from the natural data of the
+   solution space.
 
    It is a ``declib::MultiOperator`` on the two-component
    ``declib::MultiFormSpace`` (``sigma``, ``u``), whose components carry the
-   essential conditions: :math:`\tr u` on :math:`u` and :math:`g_\sigma` on
-   :math:`\sigma`. The ``declib::LinearSolver`` eliminates those dofs with
+   boundary conditions: those of :math:`u`, and :math:`\tr\delta u` on
+   :math:`\sigma` (essential :math:`g_\sigma` on a primal-hosted
+   :math:`\sigma`, natural on a dual-hosted one). The ``declib::LinearSolver`` eliminates those dofs with
    their data, assembles a ``MATNEST`` and preconditions it with a Schur
    field split whose Schur complement is ``declib::schur_complement``, which
    is :math:`K` exactly because :math:`-W_{k-1}` is diagonal.
@@ -307,8 +316,8 @@ Observed convergence
 Errors are relative and taken against the de Rham projection of the exact
 solution: the max norm and the discrete :math:`L^2` norm
 :math:`\lVert e\rVert^2 = e^T W_k e` of :math:`u`, and the :math:`L^2`
-norms of :math:`du` and :math:`\delta u` (the discrete ones include the
-affine parts). The test matrix covers :math:`n = 1, 2, 3`, every :math:`k`,
+norms of :math:`du` and :math:`\delta u` (the discrete ones read the
+boundary data). The test matrix covers :math:`n = 1, 2, 3`, every :math:`k`,
 both orientations, both mappings, both formulations, and the boundary sets
 all periodic, all essential, all natural and one per-face mix, all with
 inhomogeneous data. That is 240 convergence studies. Between
