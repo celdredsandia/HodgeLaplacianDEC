@@ -255,7 +255,7 @@ Done in PR "Step 2: source solver" (branch `claude/step2-source-solver`).
     `declib::LinearProblem` / `declib::LinearSolver`; see Open items.)
 - [x] **Boundary conditions:** via the BC plan; all four traces with nonzero
       data (tr u and tr δu on essential faces, tr ⋆u and tr ⋆du on natural
-      ones) as affine parts on the right-hand side (`DiscreteProblem`),
+      ones) declared on the spaces as DecLib essential/natural conditions,
       `-hodge_bc_data inhomogeneous`.
 - [x] **Harmonic forms and solvability:** closed-form basis dx^A from the
       per-axis Poincaré factors, `MatSetNullSpace` on both systems, harmonic
@@ -535,13 +535,15 @@ convergence, workflow) works through `DiscreteManifold`, `FormSpace` and
       the dual boundary cells of a dual-hosted u is natural data of the
       solution (`DiscreteProblem::u_natural`), and in the mixed formulation
       `tr δu` is natural data of σ (`sigma_natural`); `LinearSolver` lifts
-      both (test `Source.NaturalDataLiftMatchesTheAffineParts`). Still
-      affine parts, because the data sit on intermediate forms rather than
-      on an unknown: `a_dsigma` in the primal formulation (no σ unknown) and
-      the implicit natural data `a_sigma`, `a_delta` of primal-hosted forms
-      (`tr ⋆u`, `tr ⋆du` on the boundary cells of `⋆u`, `⋆du`). Removing
-      those would need DecLib to carry natural data for `⋆u` on a
-      primal-hosted solution.
+      both (test `Source.NaturalDataLiftMatchesTheAffineParts`).
+- [x] All four traces declared on the spaces (DecLib #47): essential
+      conditions carry `tr u` and `tr δu` (`codifferential_value`), natural
+      conditions carry `tr ⋆_w u`, `tr ⋆_w du` (primal-hosted) or `tr u`,
+      `tr δ_w u` (dual-hosted). The primal operator is the affine
+      `declib::hodge_laplacian(Expr)`, the mixed rows are
+      `hodge_laplacian_terms`; `a_sigma`, `a_delta`, `a_dsigma` and the
+      `d g_sigma` term are gone from `DiscreteProblem` (test
+      `Source.DeclaredTracesMatchTheHandBuiltAffineParts`).
 - [x] Inner shift-invert solve of the mixed eigenproblem on a
       `LinearSolver`: `A + B` as a `LinearProblem` on the mixed space with
       homogeneous essential conditions (`mixed_operator(P, true)`),

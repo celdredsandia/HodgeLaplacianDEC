@@ -47,7 +47,11 @@ std::vector<declib::EssentialCondition> BCPlan::essential_conditions() const
 {
     std::vector<declib::EssentialCondition> c;
     for (const auto& f : faces)
-        if (f.mechanism == Mechanism::EssentialDofs) c.push_back(declib::EssentialCondition{f.region, std::nullopt});
+        if (f.mechanism == Mechanism::EssentialDofs) {
+            declib::EssentialCondition e;
+            e.region = f.region;
+            c.push_back(std::move(e));
+        }
     return c;
 }
 

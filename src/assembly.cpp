@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include <declib/operators/composed.hpp>
 #include <declib/operators/derived.hpp>
 #include <declib/operators/exterior_derivative.hpp>
 
@@ -53,24 +54,35 @@ declib::OpPtr primal_operator(const DiscreteProblem& P, PrimalOperator op)
 
 Mat assemble_primal(const DiscreteProblem& P, PrimalOperator op) { return primal_operator(P, op)->assemble(MATAIJ); }
 
+declib::ComposedPtr primal_affine_operator(const DiscreteProblem& P, PrimalOperator op)
+{
+    const auto u = declib::Expr::argument(P.V, "u");
+    const declib::OpPtr W = weight_operator(P.V, P.w);
+    const auto G = declib::ComposedOperator::create((*W)(declib::hodge_laplacian(u, P.materials)), {u}, "W L_w u");
+    if (op == PrimalOperator::DecLib) return G;
+    // The hand-built linear part, with the constant part of the DecLib
+    // operator: G(0) on a form without boundary data holds only the data
+    // that the conditions declare on intermediate forms.
+    const declib::Form c = (*G)(P.V->zeros());
+    return declib::ComposedOperator::create((*primal_operator(P, op))(u) + declib::Expr::constant(c.copy(), "data"),
+                                            {u}, "K u + data");
+}
+
 declib::MultiSpacePtr mixed_space(const DiscreteProblem& P, bool homogeneous)
 {
     if (!P.V_low) throw SpecError("the mixed formulation needs a k-form with k >= 1");
-    declib::SpacePtr S = P.V_low, U = P.V;
+    if (!homogeneous) return declib::MultiFormSpace::create({P.V_sigma, P.V}, {"sigma", "u"});
+    // The same regions with zero data, for the eigenproblem.
+    declib::SpacePtr S = P.V_low, U = P.V0;
     if (P.has_essential_dofs()) {
-        // sigma = tr delta u on the (k-1)-dofs of the essential regions.
-        std::vector<declib::EssentialCondition> conditions, zero_u;
+        std::vector<declib::EssentialCondition> zero;
         for (const auto& c : P.V->essential_conditions()) {
-            declib::EssentialCondition s{c.region, std::nullopt, c.kind, nullptr};
-            if (P.sigma_value && !homogeneous) {
-                s.value = P.sigma_value->function;
-                s.kind = P.sigma_value->kind;
-            }
-            conditions.push_back(std::move(s));
-            zero_u.push_back(declib::EssentialCondition{c.region, std::nullopt, c.kind, nullptr});
+            declib::EssentialCondition z;
+            z.region = c.region;
+            zero.push_back(std::move(z));
         }
-        S = P.V_low->with_essential(conditions);
-        if (homogeneous) U = P.V0->with_essential(zero_u);
+        S = P.V_low->with_essential(zero);
+        U = P.V0->with_essential(zero);
     }
     return declib::MultiFormSpace::create({S, U}, {"sigma", "u"});
 }
@@ -86,6 +98,24 @@ declib::MultiOpPtr mixed_operator(const DiscreteProblem& P, bool homogeneous)
     const declib::OpPtr A01 = declib::transpose(D) * W; // D^T W_k
     const declib::OpPtr A11 = P.V_high ? upper_block(P, X->component(1)) : nullptr;
     return declib::MultiOperator::create({{A00, A01}, {A10, A11}}, X);
+}
+
+declib::ComposedPtr mixed_affine_operator(const DiscreteProblem& P)
+{
+    const auto X = mixed_space(P);
+    const auto s = declib::Expr::argument(X->component(0), "sigma");
+    const auto u = declib::Expr::argument(X->component(1), "u");
+    const auto t = declib::hodge_laplacian_terms(u, P.materials);
+    const declib::OpPtr W = weight_operator(P.V, P.w);
+    const declib::OpPtr W0 = weight_operator(P.V_low, P.w_low);
+    const declib::OpPtr D = declib::ExteriorDerivative::create(X->component(0));
+    // -W_{k-1} sigma + W_{k-1} delta_w u  and  W_k d sigma + W_k delta_w d u,
+    // with the data of *_w u and *_w du in the codifferentials; the data of
+    // sigma and u themselves are written by the solver.
+    declib::Expr row0 = (*weight_operator(P.V_low, P.w_low, -1))(s) + (*W0)(t.codifferential);
+    declib::Expr row1 = (*W)((*D)(s));
+    if (t.codifferential_of_derivative) row1 = row1 + (*W)(t.codifferential_of_derivative);
+    return declib::ComposedOperator::create({row0, row1}, {s, u}, "mixed W L_w");
 }
 
 } // namespace hodge

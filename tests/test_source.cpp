@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 
 #include <declib/operators/derived.hpp>
 #include <declib/operators/essential.hpp>
@@ -183,56 +184,129 @@ TEST(Source, ComposedOperatorMatchesDecLib)
                     }
 }
 
-// The natural data of a dual-hosted solution reach the right-hand side
-// through declib::LinearSolver's lift: K(lift) and the u row of the mixed
-// operator applied to (sigma_lift, u_lift) equal W_k (delta_w d lift) and
-// W_k (delta_w d lift + d sigma_lift), the affine parts written out by hand.
-TEST(Source, NaturalDataLiftMatchesTheAffineParts)
+// The boundary data that the solver used to receive as hand-built affine
+// parts, written out here as before: the data of *_w u and *_w du on the
+// boundary cells of the intermediate forms (a_sigma, a_delta), tr delta u on
+// the essential (k-1)-dofs (g_sigma) and on the dual boundary cells of sigma
+// (a_dsigma).
+struct HandBuiltParts {
+    std::optional<declib::Form> a_sigma, a_delta, g_sigma, a_dsigma;
+};
+
+declib::Form codifferential_of_data(const declib::Form& z, int n, int k, const declib::MaterialPtr& lower)
 {
-    int lifted = 0, mixed = 0;
+    const auto d = declib::ExteriorDerivative::create(z.space_ptr());
+    const auto s = declib::HodgeStar::create(d->range(), declib::HodgeScheme::Diagonal,
+                                             lower ? lower->reciprocal() : nullptr);
+    declib::Form r = (*s)((*d)(z));
+    r.scale(((n * (k + 1) + 1) % 2 == 0) ? 1 : -1);
+    return r;
+}
+
+HandBuiltParts hand_built_parts(const DiscreteProblem& P)
+{
+    HandBuiltParts out;
+    const int n = P.spec.dimension, k = P.exact.degree();
+    const WeightedExact we = P.weighted_exact();
+    std::vector<declib::BoundaryRegion> natural, dual;
+    for (const auto& f : P.plan.faces) {
+        if (f.mechanism == Mechanism::ImplicitNatural) natural.push_back(f.region);
+        if (f.mechanism == Mechanism::DualBoundaryCells) dual.push_back(f.region);
+    }
+    if (!natural.empty() && k > 0) {
+        declib::Form z = declib::HodgeStar::create(P.V0)->range()->zeros();
+        for (const auto& r : natural) z.set_boundary_values(r, we.star(), we.field_kind(n - k));
+        out.a_sigma.emplace(codifferential_of_data(z, n, k, P.materials[k - 1]));
+    }
+    if (!natural.empty() && k < n) {
+        declib::Form z = declib::HodgeStar::create(P.V_high)->range()->zeros();
+        for (const auto& r : natural) z.set_boundary_values(r, we.star_d(), we.field_kind(n - k - 1));
+        out.a_delta.emplace(codifferential_of_data(z, n, k + 1, P.materials[k]));
+    }
+    if (k > 0 && P.has_essential_dofs()) {
+        declib::Form g = P.V_low->from_function(we.codifferential(), we.field_kind(k - 1));
+        Vec t;
+        VecDuplicate(P.p_low, &t);
+        VecPointwiseMult(t, P.p_low, g.global_vec());
+        VecAXPY(g.global_vec(), -1, t); // (1 - P) g
+        VecDestroy(&t);
+        out.g_sigma.emplace(std::move(g));
+    }
+    if (k > 0 && !dual.empty()) {
+        declib::Form lift = P.V_low->zeros();
+        for (const auto& r : dual) lift.set_boundary_values(r, we.codifferential(), we.field_kind(k - 1));
+        out.a_dsigma.emplace((*declib::ExteriorDerivative::create(P.V_low))(lift));
+    }
+    return out;
+}
+
+// The affine operators built from the conditions declared on the spaces
+// reproduce the hand-built affine parts: G(x0) = K x0 + W_k a_Delta for the
+// primal formulation, with a_Delta = d(P a_sigma + g_sigma) + a_dsigma +
+// a_delta, and G(x0) = A x0 + (W_{k-1} a_sigma, W_k a_delta) for the mixed
+// one, on the lift x0 that the solver builds (essential values and declared
+// natural values written in).
+TEST(Source, DeclaredTracesMatchTheHandBuiltAffineParts)
+{
+    int cases = 0;
     for (int n = 1; n <= 3; ++n)
-        for (int k = 0; k < n; ++k)
-            for (auto o : test::orientations())
-                for (const auto& m : test::mappings()) {
-                    const auto spec = spec_for(n, k, o, m, std::vector<AxisBC>(static_cast<std::size_t>(n), EE));
-                    SCOPED_TRACE(test::label(spec));
-                    const auto Pb = DiscreteProblem::build(spec, 0, PETSC_COMM_WORLD);
-                    // Essential faces of a dual-hosted form use its dual boundary cells.
-                    if (!Pb->u_natural && !Pb->sigma_natural) continue;
-                    ++lifted;
-                    const auto d = declib::ExteriorDerivative::create(Pb->V0);
-                    declib::Form lift = Pb->V->zeros();
-                    Pb->set_natural_data(lift);
-                    declib::Form want = Pb->V0->zeros();
-                    if (Pb->V_high) want = (*declib::codifferential(Pb->V_high, Pb->materials))((*d)(lift));
-                    VecPointwiseMult(want.global_vec(), want.global_vec(), Pb->w);
-                    const Real scale = std::max<Real>(want.norm_max(), 1);
-                    for (auto op : {PrimalOperator::DecLib, PrimalOperator::Composed}) {
-                        const declib::Form got = (*primal_operator(*Pb, op))(lift);
-                        EXPECT_LT(diff_max(got, want), 1e-12 * scale) << to_string(op);
+        for (const auto& c : boundary_sets(n))
+            for (int k = 0; k <= n; ++k)
+                for (auto o : test::orientations())
+                    for (const auto& m : test::mappings()) {
+                        const auto spec = spec_for(n, k, o, m, c.bc);
+                        SCOPED_TRACE(test::label(spec));
+                        const auto Pb = DiscreteProblem::build(spec, 0, PETSC_COMM_WORLD);
+                        const HandBuiltParts h = hand_built_parts(*Pb);
+                        if (h.a_sigma || h.a_delta || h.g_sigma || h.a_dsigma) ++cases;
+                        // Primal.
+                        declib::Form lap = Pb->V0->zeros();
+                        if (h.a_sigma || h.g_sigma) {
+                            declib::Form s = Pb->V_low->zeros();
+                            if (h.a_sigma) {
+                                s.axpy(1, *h.a_sigma);
+                                VecPointwiseMult(s.global_vec(), s.global_vec(), Pb->p_low);
+                            }
+                            if (h.g_sigma) s.axpy(1, *h.g_sigma);
+                            lap.axpy(1, (*declib::ExteriorDerivative::create(Pb->V_low))(s));
+                        }
+                        if (h.a_dsigma) lap.axpy(1, *h.a_dsigma);
+                        if (h.a_delta) lap.axpy(1, *h.a_delta);
+                        VecPointwiseMult(lap.global_vec(), lap.global_vec(), Pb->w);
+                        declib::Form x0 = Pb->V->zeros();
+                        declib::set_essential_values(*Pb->V, x0);
+                        declib::set_natural_values(*Pb->V, x0);
+                        for (auto op : {PrimalOperator::DecLib, PrimalOperator::Composed}) {
+                            declib::Form want = (*primal_operator(*Pb, op))(x0);
+                            want.axpy(1, lap);
+                            const declib::Form got = (*primal_affine_operator(*Pb, op))(x0);
+                            EXPECT_LT(diff_max(got, want), 1e-11 * std::max<Real>(want.norm_max(), 1)) << to_string(op);
+                        }
+                        if (!Pb->V_low) continue; // k = 0 has no mixed form
+                        // Mixed.
+                        const auto A = mixed_operator(*Pb);
+                        declib::MultiForm y0 = A->domain()->zeros();
+                        declib::set_essential_values(*A->domain(), y0);
+                        declib::set_natural_values(*A->domain(), y0);
+                        declib::MultiForm want = (*A)(y0);
+                        if (h.a_sigma) {
+                            declib::Form t = h.a_sigma->copy();
+                            VecPointwiseMult(t.global_vec(), t.global_vec(), Pb->w_low);
+                            want[0].axpy(1, t);
+                        }
+                        if (h.a_delta) {
+                            declib::Form t = h.a_delta->copy();
+                            VecPointwiseMult(t.global_vec(), t.global_vec(), Pb->w);
+                            want[1].axpy(1, t);
+                        }
+                        const auto G = mixed_affine_operator(*Pb);
+                        declib::MultiForm got = G->ranges()->zeros();
+                        G->apply(y0, got);
+                        for (int i = 0; i < 2; ++i)
+                            EXPECT_LT(diff_max(got[i], want[i]), 1e-11 * std::max<Real>(want[i].norm_max(), 1))
+                                << "mixed row " << i;
                     }
-                    if (!Pb->V_low) continue; // k = 0 has no mixed form
-                    // Mixed: sigma carries tr delta u as natural data too.
-                    const auto A = mixed_operator(*Pb);
-                    declib::MultiForm x = A->domain()->zeros();
-                    x[1] = lift.copy();
-                    if (Pb->sigma_natural) {
-                        Pb->sigma_natural->apply(x[0]);
-                        declib::Form sl = Pb->V_low->zeros();
-                        Pb->sigma_natural->apply(sl);
-                        declib::Form ds = (*declib::ExteriorDerivative::create(Pb->V_low))(sl);
-                        VecPointwiseMult(ds.global_vec(), ds.global_vec(), Pb->w);
-                        want.axpy(1, ds);
-                        // The primal formulation keeps it as the affine part a_dsigma.
-                        ASSERT_TRUE(Pb->a_dsigma.has_value());
-                    }
-                    if (Pb->sigma_natural) ++mixed;
-                    const declib::MultiForm y = (*A)(x);
-                    EXPECT_LT(diff_max(y[1], want), 1e-12 * std::max<Real>(want.norm_max(), 1));
-                    EXPECT_LT(y[0].norm_max(), 1e-12 * scale); // W_{k-1} and D^T W_k read no boundary data
-                }
-    EXPECT_GT(lifted, 0);
-    EXPECT_GT(mixed, 0);
+    EXPECT_GT(cases, 0);
 }
 
 // Primal and mixed formulations give the same solution, and so do the
