@@ -9,6 +9,7 @@
 #include <declib/operators/exterior_derivative.hpp>
 #include <declib/operators/hodge_star.hpp>
 #include <declib/operators/pairing.hpp>
+#include <declib/solvers/linear_solver.hpp>
 
 #include <petscksp.h>
 
@@ -54,59 +55,59 @@ declib::Form affine_codifferential(const declib::Form& z, int n, int k, const de
 
 namespace {
 
+// The diagonal operator on @p space with diagonal @p d (copied).
+declib::OpPtr diagonal_of(const declib::SpacePtr& space, Vec d)
+{
+    declib::Form f = space->zeros();
+    check(VecCopy(d, f.global_vec()));
+    return declib::diagonal(std::move(f));
+}
+
 // Correct the constant form h to a weighted harmonic form h + D phi with
 // P D^T W_k (h + D phi) = 0: MINRES on (P D^T W_k D P + I - P) phi = -P D^T W_k h.
 void weighted_harmonic(const DiscreteProblem& P, declib::Form& h)
 {
-    Mat D = declib::ExteriorDerivative::create(P.V_low)->assemble(MATAIJ);
-    Mat F, K;
-    check(MatDuplicate(D, MAT_COPY_VALUES, &F));
-    check(MatDiagonalScale(F, P.w, nullptr));
-    check(MatTransposeMatMult(D, F, MAT_INITIAL_MATRIX, PETSC_DETERMINE, &K));
-    check(MatDiagonalScale(K, P.p_low, P.p_low));
-    Vec q, b, phi, t;
+    const declib::OpPtr D = declib::ExteriorDerivative::create(P.V_low);
+    const declib::OpPtr Pp = diagonal_of(P.V_low, P.p_low);
+    const declib::OpPtr W = diagonal_of(P.V0, P.w);
+    Vec q;
     check(VecDuplicate(P.p_low, &q));
     check(VecSet(q, 1));
     check(VecAXPY(q, -1, P.p_low));
-    check(MatDiagonalSet(K, q, ADD_VALUES));
-    check(VecDuplicate(P.p_low, &b));
-    check(VecDuplicate(P.p_low, &phi));
-    check(VecDuplicate(P.w, &t));
-    check(VecPointwiseMult(t, P.w, h.global_vec()));
-    check(MatMultTranspose(D, t, b));
-    check(VecPointwiseMult(b, b, P.p_low));
-    check(VecScale(b, -1));
-    KSP ksp;
-    PC pc;
-    check(KSPCreate(PetscObjectComm(reinterpret_cast<PetscObject>(K)), &ksp));
-    check(KSPSetOptionsPrefix(ksp, "hodge_harmonic_"));
-    check(KSPSetOperators(ksp, K, K));
+    const declib::OpPtr K = Pp * declib::transpose(D) * W * D * Pp + diagonal_of(P.V_low, q);
+    check(VecDestroy(&q));
+    // r(h) = P D^T W_k h, the harmonic condition.
+    const declib::OpPtr R = Pp * declib::transpose(D) * W;
+    declib::Form b = (*R)(h);
+    b.scale(-1);
+    const Real b0 = b.norm2();
+    auto problem = declib::LinearProblem::create(K, b);
     // MINRES: the system is singular (D P vanishes on closed forms) but consistent.
-    check(KSPSetType(ksp, KSPMINRES));
-    check(KSPGetPC(ksp, &pc));
-    check(PCSetType(pc, PCJACOBI));
-    check(KSPSetTolerances(ksp, 1e-12, 1e-50, PETSC_DETERMINE, 100000));
-    check(KSPSetFromOptions(ksp));
-    Real b0;
-    check(VecNorm(b, NORM_2, &b0));
-    check(KSPSolve(ksp, b, phi));
-    check(MatMultAdd(D, phi, h.global_vec(), h.global_vec()));
-    // Check the harmonic condition directly.
-    check(VecPointwiseMult(t, P.w, h.global_vec()));
-    check(MatMultTranspose(D, t, b));
-    check(VecPointwiseMult(b, b, P.p_low));
-    Real r;
-    check(VecNorm(b, NORM_2, &r));
-    if (r > 1e-8 * b0) {
-        KSPConvergedReason reason;
-        check(KSPGetConvergedReason(ksp, &reason));
-        throw std::runtime_error("weighted harmonic forms: MINRES left |P D^T W h| = " + std::to_string(r) +
-                                 " of " + std::to_string(b0) + " (reason " + std::to_string(static_cast<int>(reason)) +
-                                 ")");
+    const std::string prefix = "hodge_harmonic_";
+    for (const auto& [name, value] : {std::pair{"ksp_type", "minres"}, std::pair{"pc_type", "jacobi"}}) {
+        const std::string key = "-" + prefix + name;
+        PetscBool set;
+        check(PetscOptionsHasName(nullptr, nullptr, key.c_str(), &set));
+        if (!set) check(PetscOptionsSetValue(nullptr, key.c_str(), value));
     }
-    check(KSPDestroy(&ksp));
-    for (Vec* v : {&q, &b, &phi, &t}) check(VecDestroy(v));
-    for (Mat* a : {&D, &F, &K}) check(MatDestroy(a));
+    declib::LinearSolver solver(PetscObjectComm(reinterpret_cast<PetscObject>(P.w)),
+                                {.prefix = prefix,
+                                 .rtol = 1e-12,
+                                 .atol = 1e-50,
+                                 .max_it = 100000,
+                                 .strategy = declib::SolverStrategy::Krylov,
+                                 .throw_on_divergence = false,
+                                 .mat_type = MATAIJ,
+                                 .field_splits = {}});
+    solver.set_problem(problem);
+    declib::Form phi = P.V_low->zeros();
+    const declib::SolveResult s = solver.solve(phi);
+    h.axpy(1, (*D)(phi));
+    // Check the harmonic condition directly.
+    const Real r = (*R)(h).norm2();
+    if (r > 1e-8 * b0)
+        throw std::runtime_error("weighted harmonic forms: MINRES left |P D^T W h| = " + std::to_string(r) + " of " +
+                                 std::to_string(b0) + " (reason " + std::to_string(s.reason) + ")");
 }
 
 } // namespace
@@ -199,7 +200,7 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
     std::vector<declib::EssentialCondition> conditions;
     for (const auto& f : plan.faces)
         if (f.mechanism == Mechanism::EssentialDofs)
-            conditions.push_back(declib::EssentialCondition{f.region, w.function(), w.field_kind()});
+            conditions.push_back(declib::EssentialCondition{f.region, w.function(), w.field_kind(), nullptr});
     P->V = conditions.empty() ? P->V0 : P->V0->with_essential(conditions);
     const auto o = plan.solve_type.orientation;
     if (k > 0) P->V_low = M.space(k - 1, o);
@@ -274,6 +275,7 @@ std::unique_ptr<DiscreteProblem> DiscreteProblem::build(const ProblemSpec& spec,
             check(VecAXPY(g.global_vec(), -1, t)); // (1 - P) g
             check(VecDestroy(&t));
             P->sigma_bc.emplace(std::move(g));
+            P->sigma_value = SigmaValue{dw, dkind};
         }
         if (dual_cells) {
             declib::Form lift = P->V_low->zeros();

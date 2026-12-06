@@ -7,6 +7,7 @@
 #include <declib/forms/form.hpp>
 #include <declib/operators/derived.hpp>
 #include <declib/operators/essential.hpp>
+#include <declib/solvers/linear_solver.hpp>
 
 #include "hodge/assembly.hpp"
 #include "hodge/discrete_problem.hpp"
@@ -31,32 +32,12 @@ void default_option(const std::string& prefix, const char* name, const char* val
     if (!set) check(PetscOptionsSetValue(nullptr, key.c_str(), value));
 }
 
-// A null space spanned by @p vecs (orthonormalized in the Euclidean inner product).
-MatNullSpace null_space(MPI_Comm comm, const std::vector<Vec>& vecs)
+// The harmonic forms as a null space (the operators are symmetric, so it is also the transpose null space).
+declib::NullSpace harmonic_null_space(const DiscreteProblem& P)
 {
-    std::vector<Vec> q;
-    for (Vec v : vecs) {
-        Vec c;
-        check(VecDuplicate(v, &c));
-        check(VecCopy(v, c));
-        for (Vec p : q) {
-            PetscScalar a;
-            check(VecDot(c, p, &a));
-            check(VecAXPY(c, -a, p));
-        }
-        check(VecNormalize(c, nullptr));
-        q.push_back(c);
-    }
-    MatNullSpace nsp;
-    check(MatNullSpaceCreate(comm, PETSC_FALSE, static_cast<PetscInt>(q.size()), q.data(), &nsp));
-    for (Vec& c : q) check(VecDestroy(&c));
-    return nsp;
-}
-
-void attach_null_space(Mat A, MatNullSpace nsp)
-{
-    check(MatSetNullSpace(A, nsp));
-    check(MatSetTransposeNullSpace(A, nsp));
+    std::vector<const declib::Form*> v;
+    for (const auto& hf : P.harmonic) v.push_back(&hf);
+    return declib::NullSpace::from_forms(v);
 }
 
 // W_k (f - a_dsigma - delta a_du - a_delta): the right-hand side of the u rows
@@ -73,31 +54,6 @@ declib::Form u_rhs(const DiscreteProblem& P, bool with_sigma_part)
     }
     check(VecPointwiseMult(r.global_vec(), r.global_vec(), P.w));
     return r;
-}
-
-// ---------------------------------------------------------------- matrix-free
-
-struct ShellContext {
-    Mat L = nullptr; // shell of the Hodge Laplacian
-    Vec w = nullptr; // inner product weights
-    Vec m = nullptr; // free mask
-    Vec t = nullptr; // work
-};
-
-PetscErrorCode shell_mult(Mat A, Vec x, Vec y)
-{
-    ShellContext* c;
-    PetscFunctionBeginUser;
-    PetscCall(MatShellGetContext(A, &c));
-    // y = m W L (m x) + (1 - m) x
-    PetscCall(VecPointwiseMult(c->t, c->m, x));
-    PetscCall(MatMult(c->L, c->t, y));
-    PetscCall(VecPointwiseMult(y, y, c->w));
-    PetscCall(VecPointwiseMult(y, y, c->m));
-    PetscCall(VecAXPY(y, 1, x));
-    PetscCall(VecPointwiseMult(c->t, c->m, x));
-    PetscCall(VecAXPY(y, -1, c->t));
-    PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 // ---------------------------------------------------------------- errors
@@ -131,185 +87,105 @@ void measure(const DiscreteProblem& P, declib::Form& x, const declib::Form* sigm
 
 declib::Form solve_primal(const DiscreteProblem& P, MPI_Comm comm, const std::string& prefix, SourceResult& r)
 {
-    declib::Form b = u_rhs(P, true);
-    declib::Form x = P.V->zeros();
-    Mat K = nullptr;
-    ShellContext ctx;
-    if (P.spec.matrix_free) {
-        ctx.L = declib::hodge_laplacian(P.V, P.materials)->shell();
-        check(VecDuplicate(P.w, &ctx.w));
-        check(VecCopy(P.w, ctx.w));
-        ctx.m = free_mask(P);
-        check(VecDuplicate(P.w, &ctx.t));
-        PetscInt nl, N;
-        check(VecGetLocalSize(P.w, &nl));
-        check(VecGetSize(P.w, &N));
-        check(MatCreateShell(comm, nl, nl, N, N, &ctx, &K));
-        check(MatShellSetOperation(K, MATOP_MULT, reinterpret_cast<void (*)(void)>(shell_mult)));
-        // b = m (b - W L x_bc) + (1 - m) x_bc with x_bc the exact values on constrained dofs.
-        Vec xbc, t;
-        check(VecDuplicate(P.w, &xbc));
-        check(VecDuplicate(P.w, &t));
-        check(VecCopy(P.solution->global_vec(), xbc));
-        check(VecPointwiseMult(t, ctx.m, xbc));
-        check(VecAXPY(xbc, -1, t)); // (1 - m) solution
-        check(MatMult(ctx.L, xbc, t));
-        check(VecPointwiseMult(t, t, P.w));
-        check(VecAXPY(b.global_vec(), -1, t));
-        check(VecPointwiseMult(b.global_vec(), b.global_vec(), ctx.m));
-        check(VecAXPY(b.global_vec(), 1, xbc));
-        check(VecCopy(xbc, x.global_vec()));
-        check(VecDestroy(&xbc));
-        check(VecDestroy(&t));
-    } else {
-        K = assemble_primal(P, P.spec.primal_operator);
-        if (P.has_essential_dofs()) declib::apply_essential(*P.V, K, x, b);
-    }
-    MatNullSpace nsp = nullptr;
-    if (!P.harmonic.empty()) {
-        std::vector<Vec> v;
-        for (const auto& hf : P.harmonic) v.push_back(hf.global_vec());
-        nsp = null_space(comm, v);
-        attach_null_space(K, nsp);
-    }
-
-    KSP ksp;
+    // K x = W_k (f - a_Delta); the solver imposes the essential conditions of
+    // P.V (the exact values) by elimination, which keeps K symmetric.
+    auto problem = declib::LinearProblem::create(primal_operator(P, P.spec.primal_operator), u_rhs(P, true));
+    // K is symmetric: its kernel is also the kernel of its transpose.
+    if (!P.harmonic.empty()) problem->set_null_space(harmonic_null_space(P), harmonic_null_space(P));
+    declib::LinearSolver solver(comm, {.prefix = prefix,
+                                       .rtol = 1e-12,
+                                       .atol = 1e-50,
+                                       .max_it = 20000,
+                                       .matrix_free = P.spec.matrix_free,
+                                       .strategy = declib::SolverStrategy::Krylov,
+                                       .throw_on_divergence = false,
+                                       .mat_type = MATAIJ,
+                                       .field_splits = {}});
+    solver.set_problem(problem);
+    // CG with algebraic multigrid (none matrix-free), unless the options choose otherwise.
+    KSP ksp = solver.ksp();
     PC pc;
-    check(KSPCreate(comm, &ksp));
-    check(KSPSetOptionsPrefix(ksp, prefix.c_str()));
-    check(KSPSetOperators(ksp, K, K));
     check(KSPSetType(ksp, KSPCG));
     check(KSPGetPC(ksp, &pc));
     check(PCSetType(pc, P.spec.matrix_free ? PCNONE : PCGAMG));
-    check(KSPSetTolerances(ksp, 1e-12, 1e-50, PETSC_DETERMINE, 20000));
     check(KSPSetFromOptions(ksp));
-    check(KSPSolve(ksp, b.global_vec(), x.global_vec()));
-    check(KSPGetIterationNumber(ksp, &r.iterations));
-    check(KSPGetConvergedReason(ksp, &r.reason));
-    check(KSPDestroy(&ksp));
-    check(MatNullSpaceDestroy(&nsp));
-    check(MatDestroy(&K));
-    if (ctx.L) {
-        check(MatDestroy(&ctx.L));
-        check(VecDestroy(&ctx.w));
-        check(VecDestroy(&ctx.m));
-        check(VecDestroy(&ctx.t));
-    }
+    declib::Form x = P.V->zeros();
+    const declib::SolveResult s = solver.solve(x);
+    r.iterations = s.iterations;
+    r.reason = static_cast<KSPConvergedReason>(s.reason);
     check(VecGetSize(P.w, &r.dofs));
-    measure(P, x, nullptr, r);
-    return x;
+    declib::Form u = P.V0->zeros();
+    check(VecCopy(x.global_vec(), u.global_vec()));
+    measure(P, u, nullptr, r);
+    return u;
 }
 
 // ---------------------------------------------------------------- mixed
 
 declib::Form solve_mixed(const DiscreteProblem& P, MPI_Comm comm, const std::string& prefix, SourceResult& r)
 {
-    const auto S = assemble_mixed(P);
-    Vec xm, bm;
-    check(MatCreateVecs(S->A, &xm, &bm));
+    const declib::MultiOpPtr A = mixed_operator(P);
+    const declib::MultiSpacePtr& X = A->domain();
 
-    // Right-hand side.
-    declib::Form bu = u_rhs(P, false);
-    check(VecISCopy(bm, S->is_u, SCATTER_FORWARD, bu.global_vec()));
+    // Right-hand side: (-W_{k-1} a_sigma, W_k (f - a_dsigma - delta a_du - a_delta)).
+    declib::MultiForm b = A->range()->zeros();
+    b[1] = u_rhs(P, false);
     if (P.a_sigma) {
         declib::Form bs = P.a_sigma->copy();
         check(VecPointwiseMult(bs.global_vec(), bs.global_vec(), P.w_low));
-        check(VecScale(bs.global_vec(), -1));
-        check(VecISCopy(bm, S->is_sigma, SCATTER_FORWARD, bs.global_vec()));
+        bs.scale(-1);
+        b[0] = std::move(bs);
     }
-
-    // Essential conditions: u = exact and sigma = tr delta u on the essential faces.
-    if (P.has_essential_dofs()) {
-        Vec m = free_mask(P);
-        declib::Form xu = P.solution->copy();
-        Vec t;
-        check(VecDuplicate(m, &t));
-        check(VecPointwiseMult(t, m, xu.global_vec()));
-        check(VecAXPY(xu.global_vec(), -1, t)); // exact values on constrained dofs only
-        check(VecISCopy(xm, S->is_u, SCATTER_FORWARD, xu.global_vec()));
-        if (P.sigma_bc) check(VecISCopy(xm, S->is_sigma, SCATTER_FORWARD, P.sigma_bc->global_vec()));
-        check(VecDestroy(&t));
-        check(VecDestroy(&m));
-        IS rows = mixed_essential_rows(P, *S);
-        check(MatZeroRowsColumnsIS(S->A, rows, 1, xm, bm));
-        check(ISDestroy(&rows));
-    }
-
-    MatNullSpace nsp = nullptr, nsp_u = nullptr;
+    // The essential conditions of the two components (u = exact, sigma =
+    // tr delta u on the essential faces) are eliminated by the solver.
+    auto problem = declib::LinearProblem::create(A, b);
+    // Eliminating sigma (A00 = -W_{k-1} is diagonal) gives the Schur
+    // complement K exactly: precondition with it.
+    problem->set_schur_preconditioner(declib::schur_complement(A));
     if (!P.harmonic.empty()) {
-        std::vector<Vec> full, part;
+        std::vector<declib::MultiForm> h;
         for (const auto& hf : P.harmonic) {
-            Vec v;
-            check(VecDuplicate(xm, &v));
-            check(VecSet(v, 0));
-            check(VecISCopy(v, S->is_u, SCATTER_FORWARD, hf.global_vec()));
-            full.push_back(v);
-            part.push_back(hf.global_vec());
+            declib::MultiForm v = X->zeros();
+            v[1] = hf.copy();
+            h.push_back(std::move(v));
         }
-        nsp = null_space(comm, full);
-        nsp_u = null_space(comm, part);
-        for (Vec& v : full) check(VecDestroy(&v));
-        attach_null_space(S->A, nsp);
+        std::vector<const declib::MultiForm*> ptrs;
+        for (const auto& v : h) ptrs.push_back(&v);
+        // Symmetric: the kernel is also the kernel of the transpose. DecLib
+        // gives the u parts to the Schur complement K, which is singular too.
+        problem->set_null_space(declib::NullSpace::from_forms(ptrs), declib::NullSpace::from_forms(ptrs));
     }
 
     const std::string mp = prefix + "mixed_";
+    default_option(mp, "ksp_type", "fgmres");
+    default_option(mp, "ksp_gmres_restart", "200");
+    default_option(mp, "pc_fieldsplit_schur_fact_type", "full");
     default_option(mp, "fieldsplit_sigma_ksp_type", "preonly");
     default_option(mp, "fieldsplit_sigma_pc_type", "jacobi");
     default_option(mp, "fieldsplit_u_ksp_type", "cg");
     default_option(mp, "fieldsplit_u_pc_type", "gamg");
     default_option(mp, "fieldsplit_u_ksp_rtol", "1e-13");
+    declib::LinearSolver solver(comm, {.prefix = mp,
+                                       .rtol = 1e-12,
+                                       .atol = 1e-50,
+                                       .max_it = 2000,
+                                       .strategy = declib::SolverStrategy::Krylov,
+                                       .throw_on_divergence = false,
+                                       .mat_type = {}, // MATNEST of the blocks, for the field split
+                                       .field_splits = {}});
+    solver.set_problem(problem);
+    declib::MultiForm x = X->zeros();
+    const declib::SolveResult s = solver.solve(x);
+    r.iterations = s.iterations;
+    r.reason = static_cast<KSPConvergedReason>(s.reason);
+    check(VecGetSize(x.global_vec(), &r.dofs));
 
-    KSP ksp;
-    PC pc;
-    check(KSPCreate(comm, &ksp));
-    check(KSPSetOptionsPrefix(ksp, mp.c_str()));
-    check(KSPSetOperators(ksp, S->A, S->A));
-    check(KSPSetType(ksp, KSPFGMRES));
-    check(KSPGMRESSetRestart(ksp, 200));
-    check(KSPGetPC(ksp, &pc));
-    check(PCSetType(pc, PCFIELDSPLIT));
-    check(PCFieldSplitSetIS(pc, "sigma", S->is_sigma));
-    check(PCFieldSplitSetIS(pc, "u", S->is_u));
-    check(PCFieldSplitSetType(pc, PC_COMPOSITE_SCHUR));
-    check(PCFieldSplitSetSchurFactType(pc, PC_FIELDSPLIT_SCHUR_FACT_FULL));
-    check(PCFieldSplitSetSchurPre(pc, PC_FIELDSPLIT_SCHUR_PRE_SELFP, nullptr));
-    check(KSPSetTolerances(ksp, 1e-12, 1e-50, PETSC_DETERMINE, 2000));
-    check(KSPSetFromOptions(ksp));
-    if (nsp_u) {
-        // The Schur complement is K, singular too: give its solver the null space.
-        check(KSPSetUp(ksp));
-        PCType type;
-        check(PCGetType(pc, &type));
-        PetscBool is_fs;
-        check(PetscStrcmp(type, PCFIELDSPLIT, &is_fs));
-        if (is_fs) {
-            PetscInt nsub = 0;
-            KSP* sub = nullptr;
-            if (PCFieldSplitSchurGetSubKSP(pc, &nsub, &sub) == PETSC_SUCCESS && nsub == 2) {
-                Mat Sa, Sp;
-                check(KSPGetOperators(sub[1], &Sa, &Sp));
-                attach_null_space(Sa, nsp_u);
-                attach_null_space(Sp, nsp_u);
-                check(PetscFree(sub));
-            }
-        }
-    }
-    check(KSPSolve(ksp, bm, xm));
-    check(KSPGetIterationNumber(ksp, &r.iterations));
-    check(KSPGetConvergedReason(ksp, &r.reason));
-    check(KSPDestroy(&ksp));
-    check(MatNullSpaceDestroy(&nsp));
-    check(MatNullSpaceDestroy(&nsp_u));
-    check(VecGetSize(xm, &r.dofs));
-
-    declib::Form x = P.V0->zeros();
+    declib::Form u = P.V0->zeros();
     declib::Form sigma = P.V_low->zeros();
-    check(VecISCopy(xm, S->is_u, SCATTER_REVERSE, x.global_vec()));
-    check(VecISCopy(xm, S->is_sigma, SCATTER_REVERSE, sigma.global_vec()));
-    check(VecDestroy(&xm));
-    check(VecDestroy(&bm));
-    measure(P, x, &sigma, r);
-    return x;
+    check(VecCopy(x[1].global_vec(), u.global_vec()));
+    check(VecCopy(x[0].global_vec(), sigma.global_vec()));
+    measure(P, u, &sigma, r);
+    return u;
 }
 
 } // namespace

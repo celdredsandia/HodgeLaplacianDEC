@@ -117,6 +117,12 @@ struct DiscreteProblem {
     std::optional<declib::Form> solution;           ///< De Rham projection of the exact solved form.
     std::optional<declib::Form> a_sigma;            ///< Affine part of \f$\delta u\f$ (natural data on primal-hosted forms).
     std::optional<declib::Form> sigma_bc;           ///< \f$\mathrm{tr}\,\delta u\f$ on the (k-1)-dofs of essential regions, zero elsewhere (essential dofs).
+    /// @brief \f$\delta u\f$ as a function, the value of the essential conditions on \f$\sigma\f$ (set with sigma_bc).
+    struct SigmaValue {
+        declib::FormFunction function; ///< \f$\delta_w u\f$.
+        declib::FieldKind kind;        ///< How function is read.
+    };
+    std::optional<SigmaValue> sigma_value;          ///< See SigmaValue; empty for homogeneous conditions.
     std::optional<declib::Form> a_dsigma;           ///< Affine part of \f$d\sigma\f$: \f$d\f$ of \f$\mathrm{tr}\,\delta u\f$ on the dual boundary cells of \f$\sigma\f$.
     std::optional<declib::Form> a_du;               ///< Affine part of \f$du\f$ (data on dual boundary cells).
     std::optional<declib::Form> a_delta;            ///< Affine part of \f$\delta(du)\f$ (natural data on primal-hosted forms).

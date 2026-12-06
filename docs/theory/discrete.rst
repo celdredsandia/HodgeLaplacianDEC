@@ -210,10 +210,14 @@ Primal
       K = W_k D P W_{k-1}^{-1} P D^T W_k + D_k^T W_{k+1} D_k,
       \qquad K u = W_k (f - a_\Delta).
 
-   ``-hodge_operator declib`` assembles ``declib::hodge_laplacian`` and
-   scales its rows; ``composed`` builds :math:`K` from :math:`D`,
-   :math:`D_k` and the weights; ``-hodge_matrix_free`` applies the DecLib
-   operator without assembling it.
+   ``-hodge_operator declib`` is :math:`W_k` (``declib::diagonal``) times
+   ``declib::hodge_laplacian``; ``composed`` builds :math:`K` from
+   :math:`D`, :math:`D_k` and the weights with DecLib's operator algebra
+   (``declib::transpose`` and products); ``-hodge_matrix_free`` applies the
+   operator without assembling it. A ``declib::LinearProblem`` holds
+   :math:`K`, the right-hand side and the harmonic forms as null space, and a
+   ``declib::LinearSolver`` imposes the essential conditions of the solved
+   space by elimination, which keeps :math:`K` symmetric.
 Mixed
    With :math:`\sigma = \delta u` as a second unknown, the system is
    symmetric indefinite:
@@ -225,9 +229,13 @@ Mixed
       =
       \begin{bmatrix} -W_{k-1} a_\sigma \\ W_k (f - a_{d\sigma} - \delta a_{du} - a_\delta) \end{bmatrix}.
 
-   It is built as a ``MatNest`` of DecLib operators and converted to AIJ;
-   the essential :math:`\sigma` and :math:`u` dofs are eliminated with their
-   data (:math:`g_\sigma` and :math:`\tr u`).
+   It is a ``declib::MultiOperator`` on the two-component
+   ``declib::MultiFormSpace`` (``sigma``, ``u``), whose components carry the
+   essential conditions: :math:`\tr u` on :math:`u` and :math:`g_\sigma` on
+   :math:`\sigma`. The ``declib::LinearSolver`` eliminates those dofs with
+   their data, assembles a ``MATNEST`` and preconditions it with a Schur
+   field split whose Schur complement is ``declib::schur_complement``, which
+   is :math:`K` exactly because :math:`-W_{k-1}` is diagonal.
 
 Why they coincide
    The first row gives :math:`\sigma = W_{k-1}^{-1} D^T W_k u + a_\sigma`,

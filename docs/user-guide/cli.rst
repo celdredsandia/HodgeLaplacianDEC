@@ -135,9 +135,11 @@ The primal system is symmetric positive semi-definite and uses CG with GAMG
 (no preconditioner when matrix-free), relative tolerance
 :math:`10^{-12}`, under the options prefix ``hodge_``. The mixed system uses
 FGMRES with a full Schur-complement ``PCFIELDSPLIT`` under the prefix
-``hodge_mixed_``, with fields ``sigma`` and ``u``. The :math:`\sigma` block is
-diagonal, so ``selfp`` gives the exact Schur complement and FGMRES converges
-in one iteration; the inner solves default to
+``hodge_mixed_``, with fields ``sigma`` and ``u``. Both run through DecLib's
+``LinearSolver``. The :math:`\sigma` block is diagonal, so DecLib's
+``schur_complement`` assembles the exact Schur complement, which
+preconditions the Schur block, and FGMRES converges in one iteration; the
+inner solves default to
 
 .. code-block:: text
 
@@ -146,7 +148,8 @@ in one iteration; the inner solves default to
    -hodge_mixed_fieldsplit_u_ksp_rtol 1e-13
 
 Any of these can be overridden on the command line. Harmonic forms are
-attached to both systems as a null space. MUMPS is a robust direct fallback
+attached to both systems as a null space (and, for the mixed system, by
+DecLib to its Schur complement, which is singular too). MUMPS is a robust direct fallback
 when there are none, for example
 ``-hodge_ksp_type preonly -hodge_pc_type lu -hodge_pc_factor_mat_solver_type mumps``.
 

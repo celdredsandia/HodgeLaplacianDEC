@@ -126,7 +126,7 @@ void orthonormalize(Vec w, std::vector<declib::Form>& v)
 struct Operators {
     Mat A = nullptr, B = nullptr; // restricted to the free dofs
     IS free = nullptr;            // free dofs in the full numbering (primal: V0; mixed: monolithic)
-    IS is_u = nullptr;            // mixed only: u rows of the monolithic numbering (not owned)
+    IS is_u = nullptr;            // mixed only: u rows of the monolithic numbering
     Vec full = nullptr;           // work vector in the full numbering
     bool mixed = false;
     ~Operators()
@@ -134,18 +134,31 @@ struct Operators {
         MatDestroy(&A);
         MatDestroy(&B);
         ISDestroy(&free);
+        ISDestroy(&is_u);
         VecDestroy(&full);
     }
 };
 
-void build_operators(const DiscreteProblem& P, Operators& op, std::unique_ptr<MixedSystem>& S)
+// The free dofs of @p X: the complement of the values its essential conditions constrain.
+IS free_dofs(const declib::MultiFormSpace& X, Mat A)
+{
+    IS constrained = X.essential_is();
+    PetscInt rstart, rend;
+    check(MatGetOwnershipRange(A, &rstart, &rend));
+    IS free;
+    check(ISComplement(constrained, rstart, rend, &free));
+    check(ISDestroy(&constrained));
+    return free;
+}
+
+// The operators of primal_operator() / mixed_operator() assembled, restricted
+// to the dofs the essential conditions leave free.
+void build_operators(const DiscreteProblem& P, Operators& op)
 {
     op.mixed = P.spec.formulation == Formulation::Mixed && P.V_low;
     if (!op.mixed) {
         Mat K = assemble_primal(P, P.spec.primal_operator);
-        Vec m = free_mask(P);
-        op.free = indices_of(m);
-        check(VecDestroy(&m));
+        op.free = free_dofs(*declib::MultiFormSpace::create({P.V}), K);
         Mat W = diagonal_matrix(P.w);
         check(MatCreateSubMatrix(K, op.free, op.free, MAT_INITIAL_MATRIX, &op.A));
         check(MatCreateSubMatrix(W, op.free, op.free, MAT_INITIAL_MATRIX, &op.B));
@@ -154,23 +167,21 @@ void build_operators(const DiscreteProblem& P, Operators& op, std::unique_ptr<Mi
         check(VecDuplicate(P.w, &op.full));
         return;
     }
-    S = assemble_mixed(P);
+    const declib::MultiOpPtr M = mixed_operator(P);
+    Mat A = M->assemble(MATAIJ); // monolithic, in the layout of the mixed space
+    op.is_u = M->domain()->global_is(1);
     Vec b;
-    check(MatCreateVecs(S->A, &b, nullptr));
+    check(MatCreateVecs(A, &b, nullptr));
     check(VecSet(b, 0));
-    check(VecISCopy(b, S->is_u, SCATTER_FORWARD, P.w));
+    check(VecISCopy(b, op.is_u, SCATTER_FORWARD, P.w));
     Mat B = diagonal_matrix(b);
     // Free rows: everything but the essential sigma- and u-dofs.
-    IS rows = mixed_essential_rows(P, *S);
-    PetscInt rstart, rend;
-    check(MatGetOwnershipRange(S->A, &rstart, &rend));
-    check(ISComplement(rows, rstart, rend, &op.free));
-    check(ISDestroy(&rows));
-    check(MatCreateSubMatrix(S->A, op.free, op.free, MAT_INITIAL_MATRIX, &op.A));
+    op.free = free_dofs(*M->domain(), A);
+    check(MatCreateSubMatrix(A, op.free, op.free, MAT_INITIAL_MATRIX, &op.A));
     check(MatCreateSubMatrix(B, op.free, op.free, MAT_INITIAL_MATRIX, &op.B));
+    check(MatDestroy(&A));
     check(MatDestroy(&B));
     op.full = b;
-    op.is_u = S->is_u;
 }
 
 // The u part of an eigenvector of the restricted problem, as a form of V0.
@@ -292,8 +303,7 @@ EigenResult solve_eigen(const ProblemSpec& spec_in, int level, MPI_Comm comm, co
     if (!references) r.exact.assign(static_cast<std::size_t>(nwant), std::numeric_limits<Real>::quiet_NaN());
 
     Operators op;
-    std::unique_ptr<MixedSystem> S;
-    build_operators(*P, op, S);
+    build_operators(*P, op);
     check(MatGetSize(op.A, &r.dofs, nullptr));
 
     const std::string pre = prefix;

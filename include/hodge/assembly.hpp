@@ -1,6 +1,6 @@
 /**
  * @file assembly.hpp
- * @brief Symmetric matrices of the primal and mixed source problems.
+ * @brief The symmetric operators of the primal and mixed source problems.
  *
  * With \f$W_j\f$ the diagonal of the \f$L^2\f$ inner product on
  * \f$j\f$-forms (inner_product_weights()) and \f$D_j\f$ the coefficient
@@ -22,52 +22,51 @@
  *   of \f$P\f$), so in DEC the two formulations are the same discretization.
  *   The mixed one never inverts a star, which matters once stars are not
  *   diagonal.
+ *
+ * Both are built from DecLib operators (declib::diagonal(),
+ * declib::ExteriorDerivative, declib::transpose() and the operator algebra),
+ * so declib::LinearProblem and declib::LinearSolver solve them and impose
+ * the essential conditions of their domain spaces, and the eigensolver
+ * assembles the same operators.
  */
 #pragma once
 
-#include <petscmat.h>
+#include <declib/forms/multi_form.hpp>
+#include <declib/operators/linear_operator.hpp>
+#include <declib/operators/multi_operator.hpp>
 
 #include "hodge/discrete_problem.hpp"
 
 namespace hodge {
 
 /**
- * @brief \f$K = W_k \Delta_E\f$ assembled (type `MATAIJ`), before essential conditions are imposed.
+ * @brief \f$K = W_k \Delta_E\f$ as an operator on the solved space `P.V`, whose
+ *        essential conditions (carrying the exact values) a
+ *        declib::LinearSolver imposes.
  *
- * PrimalOperator::DecLib scales the rows of declib::hodge_laplacian(); the
- * Composed operator multiplies the assembled \f$D_j\f$ and \f$W_j\f$ as above.
- * The two agree to round-off (a test checks it).
+ * PrimalOperator::DecLib is \f$W_k\f$ times declib::hodge_laplacian(); the
+ * Composed operator is the product of \f$D_j\f$ and \f$W_j\f$ above. The two
+ * agree to round-off (a test checks it).
  */
+[[nodiscard]] declib::OpPtr primal_operator(const DiscreteProblem& P, PrimalOperator op);
+
+/// @brief primal_operator() assembled as one `MATAIJ`, before essential conditions are imposed. Caller owns it.
 [[nodiscard]] Mat assemble_primal(const DiscreteProblem& P, PrimalOperator op);
 
-/// @brief The mixed system as one `MATAIJ` matrix, with the index sets of its two fields.
-struct MixedSystem {
-    Mat A = nullptr;        ///< Monolithic matrix, before essential conditions are imposed.
-    IS is_sigma = nullptr;  ///< Rows of \f$\sigma\f$.
-    IS is_u = nullptr;      ///< Rows of \f$u\f$.
-
-    MixedSystem() = default;
-    MixedSystem(const MixedSystem&) = delete;
-    MixedSystem& operator=(const MixedSystem&) = delete;
-    ~MixedSystem();
-};
-
 /**
- * @brief Assemble the mixed system of @p P (needs \f$k \ge 1\f$).
+ * @brief The space of the mixed unknowns \f$(\sigma, u)\f$, components named
+ *        `sigma` and `u`.
  *
- * Built as a `MATNEST` of the four blocks and converted to `MATAIJ`; the
- * index sets of the nest give the fields, for `PCFIELDSPLIT`.
+ * Both carry essential conditions on the essential regions: \f$u\f$ the
+ * exact solution (as `P.V`), \f$\sigma\f$ the trace \f$\mathrm{tr}\,\delta u\f$
+ * (homogeneous when the problem has no boundary data). Needs \f$k \ge 1\f$.
  */
-[[nodiscard]] std::unique_ptr<MixedSystem> assemble_mixed(const DiscreteProblem& P);
+[[nodiscard]] declib::MultiSpacePtr mixed_space(const DiscreteProblem& P);
 
-/// @brief 1 on the free dofs of the solved space of @p P, 0 on those its essential conditions constrain. Caller owns it.
-[[nodiscard]] Vec free_mask(const DiscreteProblem& P);
+/// @brief The mixed block operator of @p P on mixed_space() (needs \f$k \ge 1\f$).
+[[nodiscard]] declib::MultiOpPtr mixed_operator(const DiscreteProblem& P);
 
-/**
- * @brief Rows of @p S constrained by the essential conditions of @p P: the
- *        \f$u\f$-dofs and the \f$\sigma\f$-dofs on the essential regions, in
- *        the monolithic numbering, sorted. Caller owns it.
- */
-[[nodiscard]] IS mixed_essential_rows(const DiscreteProblem& P, const MixedSystem& S);
+/// @brief The diagonal operator \f$W\f$ on @p space with diagonal @p w (copied).
+[[nodiscard]] declib::OpPtr weight_operator(const declib::SpacePtr& space, Vec w, Real scale = 1);
 
 } // namespace hodge
