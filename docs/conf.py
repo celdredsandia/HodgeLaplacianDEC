@@ -27,6 +27,8 @@ extensions = [
 ]
 
 source_suffix = {".rst": "restructuredtext", ".md": "markdown"}
+# Plans live in ../plans/, outside this source directory, so Sphinx never
+# reads them. Keep it that way: do not include or symlink them into docs/.
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "examples/figures/*.md"]
 myst_enable_extensions = ["dollarmath", "amsmath"]
 nitpicky = True

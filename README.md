@@ -12,7 +12,7 @@ supports them.
 
 Documentation: https://celdredsandia.github.io/HodgeLaplacianDEC/ (installation,
 quickstart, user guide, worked examples, theory and API reference; sources in
-[`docs/`](docs/)). The plan and its status are in [`TODO.md`](TODO.md), and
+[`docs/`](docs/)). The plans and their status are in [`plans/`](plans/) (main plan: [`plans/TODO.md`](plans/TODO.md)), and
 [`AGENTS.md`](AGENTS.md) has build notes.
 
 ```bash

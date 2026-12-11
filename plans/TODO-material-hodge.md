@@ -14,7 +14,7 @@ Plan for two pieces of work, no code yet:
    tests, HDF5 output, `hodge-flow` sweeps, plots and docs.
 
 This file lives in HodgeLaplacianDEC because the plan spans both repos and
-this is where the project's plans live (`TODO.md`). The DecLib half
+this is where the project's plans live (`plans/`). The DecLib half
 (steps M1 and M2) is done upstream in DecLib, as Chris prefers; when M1
 starts, DecLib's own `TODO.md` gets an item pointing here (DecLib's
 `AGENTS.md` asks for that in the same PR).
