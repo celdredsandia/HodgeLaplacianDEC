@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Guidance for coding agents working on HodgeLaplacianDEC. Read `README.md` for
-what the project does, `TODO.md` for the plan and its status, and
+what the project does, `plans/` for the plans and their status (`plans/TODO.md` is the main plan), and
 `docs/theory/` for the mathematics.
 
 ## Project at a glance

@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include <declib/stag/topology.hpp>
-#include <declib/stag/uniform_geometry.hpp>
+#include <declib/stag/rectilinear_geometry.hpp>
 
 #include "hodge/form_basis.hpp"
 
@@ -23,9 +23,9 @@ std::shared_ptr<const declib::DiscreteManifold> build_box(const ProblemSpec& spe
     }
     o.stencil_width = spec.mesh.stencil_width;
     auto topo = stag::Topology<Dim>::create(comm, o);
-    typename stag::UniformGeometry<Dim>::Options g;
+    typename stag::RectilinearGeometry<Dim>::Options g;
     for (int a = 0; a < Dim; ++a) g.lengths[a] = spec.mesh.lengths[a];
-    auto geom = stag::UniformGeometry<Dim>::create(topo, g);
+    auto geom = stag::RectilinearGeometry<Dim>::create(topo, g);
     return declib::DiscreteManifold::create(topo, geom, spec.mapping);
 }
 
