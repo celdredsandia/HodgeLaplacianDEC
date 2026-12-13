@@ -42,10 +42,15 @@ if(NOT TARGET DecLib::declib)
       add_subdirectory("${DECLIB_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/_deps/declib-build" EXCLUDE_FROM_ALL)
     else()
       message(STATUS "HodgeLaplacianDEC: fetching DecLib ${HODGE_DECLIB_GIT_TAG}")
+      # A shallow clone can fetch a branch or tag but not a commit hash.
+      set(_hodge_declib_shallow TRUE)
+      if(HODGE_DECLIB_GIT_TAG MATCHES "^[0-9a-f]+$")
+        set(_hodge_declib_shallow FALSE)
+      endif()
       FetchContent_Declare(declib
         GIT_REPOSITORY "${HODGE_DECLIB_GIT_REPOSITORY}"
         GIT_TAG "${HODGE_DECLIB_GIT_TAG}"
-        GIT_SHALLOW TRUE)
+        GIT_SHALLOW ${_hodge_declib_shallow})
       FetchContent_MakeAvailable(declib)
     endif()
   endif()

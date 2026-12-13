@@ -24,8 +24,10 @@ jobs:
       OMP_NUM_THREADS: "1"
       OMP_PROC_BIND: "false"
       # DecLib branch, tag or commit to build against (its python/ folder
-      # also provides declib.post for the hodge-flow field tests).
-      HODGE_DECLIB_GIT_TAG: main
+      # also provides declib.post for the hodge-flow field tests). Pinned to
+      # the last DecLib commit this archived code was checked against: DecLib
+      # main has since changed APIs it uses (the solver moved to GEMINA-DEC).
+      HODGE_DECLIB_GIT_TAG: e1358a11bf5cef1e64e43c06e5d902b1e105a9f2
     steps:
       - uses: actions/checkout@v4
 
